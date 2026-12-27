@@ -64,40 +64,80 @@ function assertVerifiedCounts(label, dataset) {
   );
 }
 
+function assertVerifiedJsonCounts(label, dataset) {
+  console.log(`\n[${label}] Verifying JSON counts...`);
+  assert.equal(dataset.meta.format, 'json', 'format');
+  assert.ok(dataset.messages.totalThreads > 0, 'totalThreads');
+  assert.ok(dataset.messages.totalMessages > 0, 'totalMessages');
+  assert.ok(dataset.engagement.reelsViewed.count > 0, 'reelsViewed.count');
+  assert.ok(dataset.engagement.reelsViewed.types.reel > 0, 'reelsViewed.types.reel');
+  assert.ok(dataset.engagement.reelsViewed.topCreators.length > 0, 'reelsViewed.topCreators');
+  assert.ok(dataset.engagement.reelsViewed.topHashtags.length > 0, 'reelsViewed.topHashtags');
+  assert.ok(dataset.engagement.reelsViewed.watchTime?.activeMinutes > 0, 'watchTime');
+  assert.ok(dataset.engagement.liked.count > 0, 'liked.count');
+  assert.ok(dataset.engagement.saved.count > 0, 'saved.count');
+  assert.ok(dataset.engagement.saved.collections.length > 0, 'saved.collections');
+  assert.ok(dataset.engagement.storyLikes.count > 0, 'storyLikes.count');
+  assert.ok(dataset.audience.stories.length > 0, 'audience.stories');
+  assert.ok(dataset.account.connections.followingTotal > 0, 'followingTotal');
+  assert.ok(dataset.account.adsAndTracking.advertisersCount > 0, 'advertisersCount');
+  assert.ok(dataset.account.security.loginsCount > 0, 'loginsCount');
+  assert.equal(dataset.meta.sourceOffsetMin, 0, 'JSON UTC offset');
+  assert.equal(dataset.meta.sourceOffsetDetected, true, 'offset detected flag');
+
+  // Ensure no IPv4 leaks into parsed JSON output
+  const json = JSON.stringify(dataset);
+  assert.equal(/\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(json), false, 'IPv4 leak check');
+
+  console.log(
+    `[${label}] PASS — handle=@${dataset.meta.handle}, owner="${dataset.meta.displayName}", ` +
+    `reels=${dataset.engagement.reelsViewed.count} (${dataset.engagement.reelsViewed.watchTime.activeHours}h), ` +
+    `liked=${dataset.engagement.liked.count}, saved=${dataset.engagement.saved.count}, ` +
+    `msgs=${dataset.messages.totalMessages}`
+  );
+}
+
 async function testRealZip() {
-  const zipFiles = fs.readdirSync(ROOT_DIR).filter((f) => f.endsWith('.zip'));
+  const zipFiles = fs.readdirSync(ROOT_DIR).filter((f) => f.endsWith('.zip')).sort();
   if (!zipFiles.length) {
     console.log('[ZIP] Skipped — no local .zip file found.');
     return;
   }
-  const zipPath = path.join(ROOT_DIR, zipFiles[0]);
-  const t0 = Date.now();
-  const buf = fs.readFileSync(zipPath);
-  const blob = new Blob([buf], { type: 'application/zip' });
-  const reader = new ZipReader(new BlobReader(blob), { useWebWorkers: false });
-  try {
-    const zipEntries = await reader.getEntries();
-    const entries = zipEntries
-      .filter((ze) => !ze.directory)
-      .map((ze) => ({ path: ze.filename, size: ze.uncompressedSize || 0, isDirectory: false, zipEntry: ze }));
-    const vfs = createVfs({
-      entries,
-      totalBytes: blob.size,
-      totalEntries: entries.length,
-      sourceLabel: zipFiles[0],
-      readText: (e) => e.zipEntry.getData(new TextWriter('utf-8')),
-    });
-    const dataset = await parseArchive(vfs, { defaultTz: 'Asia/Kolkata' });
-    assertVerifiedCounts(`ZIP (${zipFiles[0]}, ${((Date.now() - t0) / 1000).toFixed(2)}s)`, dataset);
-    // Verify timezone re-projection actually works cleanly
-    const { applyTimezoneProjection } = await import('../src/parser/shared.js');
-    const istPeak = { ...dataset.overview.peakDm };
-    applyTimezoneProjection(dataset, 'UTC');
-    const utcPeak = { ...dataset.overview.peakDm };
-    assert.notDeepEqual(istPeak, utcPeak, 'UTC vs IST peak should differ');
-    console.log(`[TZ] Re-projection OK — IST=D${istPeak.day}H${istPeak.hour} -> UTC=D${utcPeak.day}H${utcPeak.hour}`);
-  } finally {
-    await reader.close();
+  const { applyTimezoneProjection } = await import('../src/parser/shared.js');
+  for (const zipName of zipFiles) {
+    const zipPath = path.join(ROOT_DIR, zipName);
+    const t0 = Date.now();
+    const buf = fs.readFileSync(zipPath);
+    const blob = new Blob([buf], { type: 'application/zip' });
+    const reader = new ZipReader(new BlobReader(blob), { useWebWorkers: false });
+    try {
+      const zipEntries = await reader.getEntries();
+      const entries = zipEntries
+        .filter((ze) => !ze.directory)
+        .map((ze) => ({ path: ze.filename, size: ze.uncompressedSize || 0, isDirectory: false, zipEntry: ze }));
+      const vfs = createVfs({
+        entries,
+        totalBytes: blob.size,
+        totalEntries: entries.length,
+        sourceLabel: zipName,
+        readText: (e) => e.zipEntry.getData(new TextWriter('utf-8')),
+      });
+      const dataset = await parseArchive(vfs, { defaultTz: 'Asia/Kolkata' });
+      const label = `ZIP (${zipName}, ${((Date.now() - t0) / 1000).toFixed(2)}s)`;
+      if (dataset.meta.format === 'html') {
+        assertVerifiedCounts(label, dataset);
+      } else {
+        assertVerifiedJsonCounts(label, dataset);
+      }
+      // Verify timezone re-projection actually works cleanly for both HTML and JSON
+      const istPeak = { ...dataset.overview.peakDm };
+      applyTimezoneProjection(dataset, 'UTC');
+      const utcPeak = { ...dataset.overview.peakDm };
+      assert.notDeepEqual(istPeak, utcPeak, `${dataset.meta.format} UTC vs IST peak should differ`);
+      console.log(`[TZ:${dataset.meta.format}] Re-projection OK — IST=D${istPeak.day}H${istPeak.hour} -> UTC=D${utcPeak.day}H${utcPeak.hour}`);
+    } finally {
+      await reader.close();
+    }
   }
 }
 
@@ -153,6 +193,9 @@ async function testSyntheticJsonWithMojibake() {
     'instagram-test_user-2026-12-26/your_instagram_activity/likes/liked_posts.json': JSON.stringify({
       likes_media_likes: [{ title: 'creator_one', string_list_data: [{ href: 'https://www.instagram.com/reel/ABC123/', timestamp: Math.floor(Date.UTC(2026, 5, 10, 15, 0) / 1000) }] }],
     }),
+    'instagram-test_user-2026-12-26/your_instagram_activity/story_interactions/stories_viewed.json': JSON.stringify({
+      story_activities_stories_viewed: [{ title: 'creator_one', string_list_data: [{ href: 'https://www.instagram.com/reel/ABC123/', timestamp: Math.floor(Date.UTC(2026, 5, 10, 14, 30) / 1000) }] }],
+    }),
   };
   const vfs = createVfs({
     entries: Object.entries(files).map(([p, c]) => ({ path: p, size: c.length, isDirectory: false })),
@@ -167,8 +210,9 @@ async function testSyntheticJsonWithMojibake() {
   assert.equal(ds.messages.totalReceived, 1, 'JSON recv');
   assert.equal(ds.messages.topReactionEmojis[0]?.key, '😂', 'mojibake emoji decoded');
   assert.equal(ds.account.connections.newFollowersInExport, 2, 'multi-part JSON followers');
+  assert.equal(ds.engagement.reelsViewed.count, 1, 'legacy JSON reelsViewed');
   assert.equal(ds.overview.overlap.likedAndShared, 1, 'JSON cross-file overlap');
-  console.log('[JSON Synthetic] PASS — mojibake, multi-part messages & followers verified.');
+  console.log('[JSON Synthetic] PASS — mojibake, multi-part messages, legacy Reels & followers verified.');
 }
 
 async function testInvalidArchiveRejection() {

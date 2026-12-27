@@ -52,7 +52,97 @@ function getTimestampSec(node, key) {
   return Number.isFinite(ts) && ts > 0 ? ts * 1000 : null;
 }
 
+function asArray(json, legacyKey) {
+  if (Array.isArray(json)) return json;
+  if (legacyKey && Array.isArray(json?.[legacyKey])) return json[legacyKey];
+  if (json && Array.isArray(json.label_values)) return [json];
+  return [];
+}
+
+function getLvValue(fields, label) {
+  if (!Array.isArray(fields)) return '';
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f?.label === label && f.value !== undefined && f.value !== null && f.value !== '') {
+      return f.value;
+    }
+  }
+  return '';
+}
+
+function getLvHref(fields, label) {
+  if (!Array.isArray(fields)) return '';
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f?.label === label) {
+      if (f.href) return f.href;
+      if (f.value) return f.value;
+    }
+  }
+  return '';
+}
+
+function getLvTsMs(fields, label) {
+  if (!Array.isArray(fields)) return null;
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f?.label === label && Number.isFinite(f.timestamp_value) && f.timestamp_value > 0) {
+      return f.timestamp_value * 1000;
+    }
+  }
+  return null;
+}
+
+function getLvDict(fields, title) {
+  if (!Array.isArray(fields)) return null;
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    if (f?.title === title && Array.isArray(f.dict)) return f.dict;
+  }
+  return null;
+}
+
 function extractMediaEntry(entry) {
+  // Meta 2026 label_values schema (top-level arrays or nested dict items)
+  const fields = Array.isArray(entry?.label_values)
+    ? entry.label_values
+    : (Array.isArray(entry?.dict) ? entry.dict : null);
+
+  if (fields) {
+    // Some files (e.g., posts_you're_not_interested_in.json) wrap media metadata under a "Media" dict
+    const nestedMedia = getLvDict(fields, 'Media');
+    const mediaFields =
+      nestedMedia && !getLvHref(fields, 'URL') && Array.isArray(nestedMedia[0]?.dict)
+        ? nestedMedia[0].dict
+        : fields;
+
+    const rawUrl = getLvHref(mediaFields, 'URL') || getLvHref(mediaFields, 'Link');
+    const url = safeInstagramUrl(stripUrlQuery(rawUrl));
+    const shortcode = extractShortcode(url);
+    const type = extractUrlType(url);
+    const rawTs = entry?.timestamp;
+    const utcMs = Number.isFinite(rawTs) && rawTs > 0 ? rawTs * 1000 : null;
+
+    const ownerDict = getLvDict(mediaFields, 'Owner');
+    const ownerFields = Array.isArray(ownerDict?.[0]?.dict) ? ownerDict[0].dict : [];
+    const username = sanitizeHandle(
+      getLvValue(ownerFields, 'Username') || getLvValue(ownerFields, 'Name') || ''
+    );
+    const caption = String(getLvValue(mediaFields, 'Caption') || getLvValue(mediaFields, 'Title') || '').slice(0, 220);
+
+    const hashtags = [];
+    const hashDict = getLvDict(mediaFields, 'Hashtags');
+    if (hashDict) {
+      for (let i = 0; i < hashDict.length; i++) {
+        const tag = String(getLvValue(hashDict[i]?.dict, 'Name') || '').trim().toLowerCase();
+        if (tag) hashtags.push(tag.startsWith('#') ? tag.slice(1) : tag);
+      }
+    }
+
+    return { url, shortcode, type, utcMs, username, caption, hashtags };
+  }
+
+  // Legacy Meta JSON schema (string_list_data / string_map_data)
   const item = entry?.string_list_data?.[0] || {};
   const map = entry?.string_map_data || {};
   const rawUrl = item.href || map.URL?.href || map.Link?.href || '';
@@ -63,7 +153,7 @@ function extractMediaEntry(entry) {
   const utcMs = Number.isFinite(rawTs) && rawTs > 0 ? rawTs * 1000 : null;
   const username = sanitizeHandle(entry?.title || map.Author?.value || map.Owner?.value || '');
   const caption = String(map.Caption?.value || item.value || '').slice(0, 220);
-  return { url, shortcode, type, utcMs, username, caption };
+  return { url, shortcode, type, utcMs, username, caption, hashtags: [] };
 }
 
 function parsePctString(str) {
@@ -296,6 +386,10 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
       const it = extractMediaEntry(raw);
       types[it.type] = (types[it.type] || 0) + 1;
       if (it.username) creators[it.username] = (creators[it.username] || 0) + 1;
+      for (let h = 0; h < it.hashtags.length; h++) {
+        const tag = it.hashtags[h];
+        hashtags[tag] = (hashtags[tag] || 0) + 1;
+      }
       if (it.url) urlSet.add(it.url);
       if (codes && it.shortcode) codes.add(it.shortcode);
       if (it.utcMs !== null) {
@@ -315,30 +409,77 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
   onProgress({ stage: 'engagement', detail: 'Parsing JSON likes, saves & activity…', current: 1, total: 3 });
 
   const likedJson = await readJson(vfs, 'your_instagram_activity/likes/liked_posts.json');
-  const liked = summarizeList(likedJson?.likes_media_likes || [], buckets.liked, true, false);
+  const liked = summarizeList(asArray(likedJson, 'likes_media_likes'), buckets.liked, true, false);
+
+  const likedCommentsJson = await readJson(vfs, 'your_instagram_activity/likes/liked_comments.json');
+  const likedCommentsCount = asArray(likedCommentsJson, 'likes_comment_likes').length;
 
   const savedJson = await readJson(vfs, 'your_instagram_activity/saved/saved_posts.json');
-  const saved = summarizeList(savedJson?.saved_saved_media || [], buckets.saved, true, false);
+  const saved = summarizeList(asArray(savedJson, 'saved_saved_media'), buckets.saved, true, false);
 
   const slJson = await readJson(vfs, 'your_instagram_activity/story_interactions/story_likes.json');
-  const storyLikes = summarizeList(slJson?.story_activities_story_likes || [], buckets.storyLikes, false, false);
+  const storyLikes = summarizeList(asArray(slJson, 'story_activities_story_likes'), buckets.storyLikes, false, false);
 
   onProgress({ stage: 'reels', detail: 'Parsing Reels & watch history…', current: 2, total: 3 });
   const viewedJson = await readJson(vfs, 'your_instagram_activity/story_interactions/stories_viewed.json');
-  const viewedArr = viewedJson?.story_activities_stories_viewed || viewedJson?.impressions_history_videos_watched || [];
+  const viewedArr = Array.isArray(viewedJson)
+    ? viewedJson
+    : (viewedJson?.story_activities_stories_viewed || viewedJson?.impressions_history_videos_watched || []);
   const viewed = summarizeList(viewedArr, buckets.reelsViewed, true, true);
 
   const postsViewedJson = await readJson(vfs, 'ads_information/ads_and_topics/posts_viewed.json');
-  const postsViewed = summarizeList(postsViewedJson?.impressions_history_posts_seen || [], null, false, true);
+  const postsViewed = summarizeList(asArray(postsViewedJson, 'impressions_history_posts_seen'), null, false, true);
 
   const videosWatchedJson = await readJson(vfs, 'ads_information/ads_and_topics/videos_watched.json');
-  const videosWatched = summarizeList(videosWatchedJson?.impressions_history_videos_watched || [], null, false, true);
+  const videosWatched = summarizeList(asArray(videosWatchedJson, 'impressions_history_videos_watched'), null, false, true);
 
   const adsViewedJson = await readJson(vfs, 'ads_information/ads_and_topics/ads_viewed.json');
-  const adsViewed = summarizeList(adsViewedJson?.impressions_history_ads_seen || [], null, false, true);
+  const adsViewed = summarizeList(asArray(adsViewedJson, 'impressions_history_ads_seen'), null, false, true);
+
+  const notInterestedJson = await readJson(vfs, "ads_information/ads_and_topics/posts_you're_not_interested_in.json");
+  const notInterested = summarizeList(asArray(notInterestedJson, 'impressions_history_posts_not_interested'), null, false, false);
+
+  const pollsJson = await readJson(vfs, 'your_instagram_activity/story_interactions/polls.json');
+  const polls = asArray(pollsJson, 'story_activities_polls').map((p) => {
+    if (Array.isArray(p?.label_values)) {
+      const lvs = p.label_values;
+      const options = ['Option 1', 'Option 2', 'Option 3', 'Option 4']
+        .map((k) => getLvValue(lvs, k))
+        .filter(Boolean);
+      const ownerDict = getLvDict(lvs, 'Owner');
+      const ownerFields = Array.isArray(ownerDict?.[0]?.dict) ? ownerDict[0].dict : [];
+      const owner = sanitizeHandle(getLvValue(ownerFields, 'Username') || getLvValue(ownerFields, 'Name') || '');
+      const ts = Number.isFinite(p.timestamp) && p.timestamp > 0 ? p.timestamp * 1000 : null;
+      return {
+        question: getLvValue(lvs, 'Question') || getLvValue(lvs, 'Caption') || 'Story poll',
+        owner,
+        options,
+        date: ts ? formatDateInTz(ts, defaultTz) : null,
+      };
+    }
+    const ts = getTimestampSec(p, 'Time');
+    return {
+      question: getStringMap(p, 'Question') || p.title || 'Story poll',
+      owner: sanitizeHandle(getStringMap(p, 'Owner') || ''),
+      options: [],
+      date: ts ? formatDateInTz(ts, defaultTz) : null,
+    };
+  });
 
   const collJson = await readJson(vfs, 'your_instagram_activity/saved/saved_collections.json');
-  const collections = (collJson?.saved_saved_collections || []).map((c) => {
+  const collections = asArray(collJson, 'saved_saved_collections').map((c) => {
+    if (Array.isArray(c?.label_values)) {
+      const lvs = c.label_values;
+      const updMs = getLvTsMs(lvs, 'Update time') || (Number.isFinite(c.timestamp) && c.timestamp > 0 ? c.timestamp * 1000 : null);
+      const mediaDict = getLvDict(lvs, 'Media');
+      return {
+        name: getLvValue(lvs, 'Name') || 'Untitled',
+        type: getLvValue(lvs, 'Type') || '',
+        privacy: getLvValue(lvs, 'Privacy') || '',
+        updated: updMs ? formatDateInTz(updMs, defaultTz) : null,
+        itemCount: mediaDict ? mediaDict.length : 0,
+      };
+    }
     const title = c.title || getStringMap(c, 'Name') || 'Untitled';
     const upd = getTimestampSec(c, 'Update Time');
     return {
@@ -387,6 +528,12 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
     }
   }
 
+  const blockedJson = await readJson(vfs, 'connections/followers_and_following/blocked_profiles.json');
+  const blockedCount = asArray(blockedJson, 'relationships_blocked_users').length;
+
+  const unfollowedJson = await readJson(vfs, 'connections/followers_and_following/recently_unfollowed_profiles.json');
+  const recentlyUnfollowedCount = asArray(unfollowedJson, 'relationships_unfollowed_users').length;
+
   const loginJson = await readJson(vfs, 'security_and_login_information/login_and_profile_creation/login_activity.json');
   const loginArr = loginJson?.account_history_login_history || [];
   let loginsCount = 0;
@@ -398,20 +545,59 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
   const logoutsCount = (logoutJson?.account_history_logout_history || []).length;
 
   const advJson = await readJson(vfs, 'ads_information/instagram_ads_and_businesses/advertisers_using_your_activity_or_information.json');
-  const advList = (advJson?.ig_custom_audiences_all_types || []).map((a) => a.advertiser_name).filter(Boolean);
+  let advList = (advJson?.ig_custom_audiences_all_types || []).map((a) => a.advertiser_name).filter(Boolean);
+  if (!advList.length && Array.isArray(advJson?.label_values)) {
+    advList = advJson.label_values.flatMap((x) => (x.vec || []).map((v) => v.value)).filter(Boolean);
+  }
 
   const catJson = await readJson(vfs, 'ads_information/instagram_ads_and_businesses/other_categories_used_to_reach_you.json');
-  const adCategories = (catJson?.label_values || []).map((x) => x.label || x.value).filter(Boolean);
+  const adCategories = (catJson?.label_values || []).flatMap((x) => {
+    if (Array.isArray(x.vec)) return x.vec.map((v) => v.value).filter(Boolean);
+    return x.value || x.label ? [x.value || x.label] : [];
+  });
 
   // Audience insights (optional)
   const audJson = await readJson(vfs, 'logged_information/past_instagram_insights/audience_insights.json');
   const audRec = audJson?.organic_insights_audience?.[0] || {};
   const followersTotal = Number(getStringMap(audRec, 'Followers') || 0);
 
-  // Stories (optional)
-  const storiesJson = await readJson(vfs, 'your_instagram_activity/media/stories.json');
-  const stories = [];
+  const reachJson = await readJson(vfs, 'logged_information/past_instagram_insights/profiles_reached.json');
+  const reachRec = reachJson?.organic_insights_reach?.[0] || {};
+
+  const interJson = await readJson(vfs, 'logged_information/past_instagram_insights/content_interactions.json');
+  const interRec = interJson?.organic_insights_interactions?.[0] || {};
+
+  // Stories (merge media/stories.json and past_instagram_insights/stories.json)
   const storyMediaPaths = {};
+  const storiesJson = await readJson(vfs, 'your_instagram_activity/media/stories.json');
+  const storiesInsJson = await readJson(vfs, 'logged_information/past_instagram_insights/stories.json');
+  const storyInsightByFile = {};
+  const insightOnlyStories = [];
+  for (const st of storiesInsJson?.organic_insights_stories || []) {
+    const thumb = st?.media_map_data?.['Media Thumbnail'] || {};
+    const uri = thumb.uri || '';
+    const file = uri ? uri.split('/').pop() : '';
+    const metrics = {
+      reached: Number(getStringMap(st, 'Accounts reached') || 0),
+      impressions: Number(getStringMap(st, 'Impressions') || 0),
+      replies: Number(getStringMap(st, 'Replies') || 0),
+    };
+    if (file) {
+      storyInsightByFile[file] = metrics;
+      if (uri && vfs.has(uri)) storyMediaPaths[file] = uri;
+    }
+    const ts = getTimestampSec(st, 'Creation Timestamp') || (Number.isFinite(thumb.creation_timestamp) ? thumb.creation_timestamp * 1000 : null);
+    insightOnlyStories.push({
+      file,
+      mediaKind: /\.(?:jpg|jpeg|png)$/i.test(file) ? 'image' : 'video',
+      mediaUrl: null,
+      caption: thumb.title || 'Untitled story',
+      date: ts ? formatDateInTz(ts, defaultTz) : null,
+      ...metrics,
+    });
+  }
+
+  const stories = [];
   for (const st of storiesJson?.ig_stories || []) {
     const uri = st.uri || '';
     const file = uri ? uri.split('/').pop() : '';
@@ -422,18 +608,21 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
       mediaUrl: null,
       caption: st.title || 'Untitled story',
       date: Number.isFinite(st.creation_timestamp) ? formatDateInTz(st.creation_timestamp * 1000, defaultTz) : null,
-      reached: 0,
-      impressions: 0,
-      replies: 0,
+      reached: storyInsightByFile[file]?.reached || 0,
+      impressions: storyInsightByFile[file]?.impressions || 0,
+      replies: storyInsightByFile[file]?.replies || 0,
     });
   }
+  if (!stories.length && insightOnlyStories.length) {
+    stories.push(...insightOnlyStories);
+  }
 
-  // Comments (optional)
+  // Comments & hype (optional)
   const commentParts = vfs.listMultiPart('your_instagram_activity/comments/', 'post_comments_', 'json');
   const comments = [];
   for (const p of commentParts) {
     const arr = await readJson(vfs, p);
-    for (const c of Array.isArray(arr) ? arr : (arr?.comments_media_comments || [])) {
+    for (const c of asArray(arr, 'comments_media_comments')) {
       const ts = getTimestampSec(c, 'Time');
       comments.push({
         comment: getStringMap(c, 'Comment'),
@@ -442,6 +631,15 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
       });
     }
   }
+  const hypeJson = await readJson(vfs, 'your_instagram_activity/comments/hype.json');
+  const hypeItems = asArray(hypeJson, 'comments_story_comments').map((c) => {
+    const ts = getTimestampSec(c, 'Time');
+    return {
+      comment: getStringMap(c, 'Comment'),
+      mediaOwner: sanitizeHandle(getStringMap(c, 'Media Owner')),
+      date: ts ? formatDateInTz(ts, defaultTz) : null,
+    };
+  });
 
   const dmTopCreators = topN(dmSharedCreators, 30);
   const reelsWatchTime = computeWatchTimeFromUtc(viewed.utcList);
@@ -553,11 +751,15 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
         topCreators: topN(storyLikes.creators, 20),
         monthly: [],
       },
-      polls: [],
+      polls,
       comments: { count: comments.length, items: comments.slice(0, 30) },
-      hype: { count: 0, items: [] },
-      likedCommentsCount: 0,
-      notInterested: { count: 0, topCreators: [], topHashtags: [] },
+      hype: { count: hypeItems.length, items: hypeItems.slice(0, 30) },
+      likedCommentsCount,
+      notInterested: {
+        count: notInterested.count,
+        topCreators: topN(notInterested.creators, 10),
+        topHashtags: topN(notInterested.hashtags, 10),
+      },
       unifiedCreators: makeUnifiedCreators(
         viewed.creators,
         liked.creators,
@@ -579,8 +781,26 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
       ageAll: parsePctString(getStringMap(audRec, 'Follower Percentage by Age for All Genders')),
       menPct: parseFloat(getStringMap(audRec, 'Total Follower Percentage for Men') || '0') || 0,
       womenPct: parseFloat(getStringMap(audRec, 'Total Follower Percentage for Women') || '0') || 0,
-      reach: { accountsReached: 0, delta: '', followersPct: 0, nonFollowersPct: 0, impressions: 0, impressionsDelta: '', profileVisits: 0, profileVisitsDelta: '' },
-      interactions: { total: 0, posts: 0, stories: 0, reels: 0, reelsLikes: 0, reelsShares: 0, storyReplies: 0, accountsEngaged: 0 },
+      reach: {
+        accountsReached: Number(getStringMap(reachRec, 'Accounts Reached') || 0),
+        delta: getStringMap(reachRec, 'Accounts Reached Delta') || '',
+        followersPct: parseFloat(getStringMap(reachRec, 'Followers') || '0') || 0,
+        nonFollowersPct: parseFloat(getStringMap(reachRec, 'Non-Followers') || '0') || 0,
+        impressions: Number(getStringMap(reachRec, 'Impressions') || 0),
+        impressionsDelta: getStringMap(reachRec, 'Impressions Delta') || '',
+        profileVisits: Number(getStringMap(reachRec, 'Profile visits') || 0),
+        profileVisitsDelta: getStringMap(reachRec, 'Profile Visits Delta') || '',
+      },
+      interactions: {
+        total: Number(getStringMap(interRec, 'Content Interactions') || 0),
+        posts: Number(getStringMap(interRec, 'Post Interactions') || 0),
+        stories: Number(getStringMap(interRec, 'Story Interactions') || 0),
+        reels: Number(getStringMap(interRec, 'Reels Interactions') || 0),
+        reelsLikes: Number(getStringMap(interRec, 'Reels Likes') || 0),
+        reelsShares: Number(getStringMap(interRec, 'Reels Shares') || 0),
+        storyReplies: Number(getStringMap(interRec, 'Story Replies') || 0),
+        accountsEngaged: Number(getStringMap(interRec, 'Accounts engaged') || 0),
+      },
       stories,
     },
     account: {
@@ -588,8 +808,8 @@ export async function parseJsonExport(vfs, detection, opts = {}) {
         followingTotal: followingArr.length,
         followingSince: followingMinUtc ? formatDateInTz(followingMinUtc, defaultTz) : null,
         newFollowersInExport: followersCount,
-        recentlyUnfollowed: 0,
-        blocked: 0,
+        recentlyUnfollowed: recentlyUnfollowedCount,
+        blocked: blockedCount,
         threadsFollowers: 0,
         threadsFollowing: 0,
       },
