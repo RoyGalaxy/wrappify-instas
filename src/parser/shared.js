@@ -65,25 +65,15 @@ export function computeWatchTimeFromUtc(utcTsList) {
   sessionSpanMin += lastDur;
   if (lastDur > longestSessionMin) longestSessionMin = lastDur;
 
-  const activeMinutes = mins.length;
-  const itemsPerActiveMin = +(tsList.length / activeMinutes).toFixed(2);
-  const estActiveHoursPerYear = Math.round((activeMinutes / 60 / elapsedDays) * 365);
   return {
     items: tsList.length,
     elapsedDays: +elapsedDays.toFixed(2),
-    activeMinutes,
-    activeHours: +(activeMinutes / 60).toFixed(1),
     sessionSpanMin,
     sessionHours: +(sessionSpanMin / 60).toFixed(1),
     sessions,
     avgSessionMin: +(sessionSpanMin / sessions).toFixed(1),
     longestSessionMin,
-    itemsPerActiveMin,
-    avgSecPerItem: +(60 / itemsPerActiveMin).toFixed(1),
-    activeHoursPerDay: +(activeMinutes / 60 / elapsedDays).toFixed(2),
-    estActiveHoursPerYear,
     estSessionHoursPerYear: Math.round((sessionSpanMin / 60 / elapsedDays) * 365),
-    estActiveDaysPerYear: +(estActiveHoursPerYear / 24).toFixed(1),
     minUtcMs: tsList[0],
     maxUtcMs: tsList[tsList.length - 1],
   };

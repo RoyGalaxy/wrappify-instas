@@ -13,7 +13,7 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { DAYS, fmt, fmtHour, fmtHourLong, fmtMonth, getHeatmap, peakOf, reactionInfo } from '../../utils/format.js';
+import { DAYS, fmt, fmtHour, fmtHourLong, fmtMonth, getHeatmap, getWatchTimeRange, peakOf, reactionInfo } from '../../utils/format.js';
 import { Heatmap, LineChart, RankList, StatCard } from '../Charts.jsx';
 import { Glyph } from '../Icons.jsx';
 
@@ -36,6 +36,7 @@ export function OverviewView({
   const ov = data.overview.combinedMonthly;
   const labels = ov.map((x) => fmtMonth(x.month));
   const wt = e.reelsViewed.watchTime;
+  const wtRange = getWatchTimeRange(wt, e.reelsViewed.count);
   const reelsCount = e.reelsViewed.types?.reel || e.reelsViewed.count || 0;
   const elapsedDays = wt?.elapsedDays || 30;
   const reelsPerDay = Math.round(reelsCount / Math.max(1, elapsedDays));
@@ -253,34 +254,32 @@ export function OverviewView({
             <VStack gap={0.5}>
               <HStack gap={2} vAlign="center" wrap="wrap">
                 <Heading level={2}>Reels watch pace</Heading>
-                {wt ? <Token label={`Meta ${data.windows.reelsViewed} log`} size="sm" color="orange" /> : null}
+                {wt ? <Token label="Estimated" size="sm" color="orange" /> : null}
+                {wt ? <Token label={`Meta ${data.windows.reelsViewed} log`} size="sm" color="gray" /> : null}
               </HStack>
               <Text type="supporting" color="secondary">
-                Projected from rolling watch history timestamps
+                Estimated at 30–60s/reel · projected from rolling watch history
               </Text>
             </VStack>
 
-            {wt ? (
+            {wt && wtRange ? (
               <VStack gap={4}>
                 <VStack gap={1}>
-                  <span className="editorial-figure">~{fmt(wt.estActiveHoursPerYear)} hrs/yr</span>
+                  <span className="editorial-figure">~{fmt(wtRange.lowYrHrs)}–{fmt(wtRange.highYrHrs)} hrs/yr</span>
                   <Text type="supporting" color="secondary" hasTabularNumbers>
-                    ~{wt.estActiveDaysPerYear} full days · ~{fmt(estReelsYearly)} reels/yr (~{fmt(reelsPerDay)}/day)
+                    ~{wtRange.lowYrDays}–{wtRange.highYrDays} full days · ~{fmt(estReelsYearly)} reels/yr (~{fmt(reelsPerDay)}/day)
                   </Text>
                 </VStack>
                 <Divider />
                 <MetadataList>
-                  <MetadataListItem label={`Active time (${data.windows.reelsViewed})`}>
-                    <Text type="code" size="xsm" hasTabularNumbers>{wt.activeHours} hrs ({fmt(reelsCount)})</Text>
+                  <MetadataListItem label={`Estimated time (${data.windows.reelsViewed})`}>
+                    <Text type="code" size="xsm" hasTabularNumbers>{fmt(wtRange.lowHrs)}–{fmt(wtRange.highHrs)} hrs ({fmt(reelsCount)} reels)</Text>
                   </MetadataListItem>
                   <MetadataListItem label="Session span (≤5m gaps)">
                     <Text type="code" size="xsm" hasTabularNumbers>{wt.sessionHours} hrs · {fmt(wt.sessions)} sessions</Text>
                   </MetadataListItem>
                   <MetadataListItem label="Longest single binge">
                     <Text type="code" size="xsm" hasTabularNumbers>{fmt(wt.longestSessionMin)} min</Text>
-                  </MetadataListItem>
-                  <MetadataListItem label="Observed scroll speed">
-                    <Text type="code" size="xsm" hasTabularNumbers>{wt.itemsPerActiveMin}/min (~{wt.avgSecPerItem}s)</Text>
                   </MetadataListItem>
                   <MetadataListItem label={`Peak watch hour (${tzLabel})`}>
                     <Text type="code" size="xsm" hasTabularNumbers>{DAYS[peakReel.day]} {fmtHourLong(peakReel.hour)}</Text>

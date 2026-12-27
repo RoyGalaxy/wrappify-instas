@@ -13,11 +13,11 @@ import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/Segme
 import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { cleanText, fmt } from '../../utils/format.js';
+import { cleanText, fmt, getWatchTimeRange } from '../../utils/format.js';
 import { BarChart, RankList, SplitBar, StatCard } from '../Charts.jsx';
 
 export function ReelsView({ data, tzLabel }) {
-  const [watchMode, setWatchMode] = useState('actual');
+  const [watchMode, setWatchMode] = useState('range');
 
   const e = data.engagement;
   const wt = e.reelsViewed.watchTime;
@@ -29,15 +29,26 @@ export function ReelsView({ data, tzLabel }) {
 
   let paceContent = null;
   if (wt) {
-    const isActual = watchMode === 'actual';
-    const secPer = isActual ? wt.avgSecPerItem : Number(watchMode);
-    const hrs = isActual ? wt.activeHours : +((e.reelsViewed.count * secPer) / 3600).toFixed(1);
+    const isRange = watchMode === 'range';
+    const wtRange = getWatchTimeRange(wt, e.reelsViewed.count);
+    const secPer = Number(watchMode);
+    const hrs = +((e.reelsViewed.count * secPer) / 3600).toFixed(1);
     const hrsPerDay = +(hrs / Math.max(0.05, wt.elapsedDays)).toFixed(2);
-    const estYrHrs = isActual ? wt.estActiveHoursPerYear : Math.round(hrsPerDay * 365);
+    const estYrHrs = Math.round(hrsPerDay * 365);
     const estYrDays = +(estYrHrs / 24).toFixed(1);
-    const modeLabel = isActual
-      ? `Actual active minutes (~${wt.avgSecPerItem}s/reel)`
-      : `Assumed ${secPer}s/reel`;
+
+    const observedValue = isRange ? `${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)}h` : `${fmt(hrs)}h`;
+    const observedNote = isRange
+      ? `${wtRange.lowHrsPerDay}–${wtRange.highHrsPerDay} hrs / day average`
+      : `${hrsPerDay} hrs / day average`;
+    const yearlyValue = isRange ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h` : `~${fmt(estYrHrs)}h`;
+    const yearlyNote = isRange
+      ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} full days / year`
+      : `~${estYrDays} full days / year`;
+
+    const modeLabel = isRange
+      ? `Estimated ${wtRange.lowSec}–${wtRange.highSec}s/reel · across ${fmt(e.reelsViewed.count)} logged items over ${wt.elapsedDays} days`
+      : `Estimated ${secPer}s/reel · across ${fmt(e.reelsViewed.count)} logged items over ${wt.elapsedDays} days`;
 
     paceContent = (
       <VStack gap={4}>
@@ -59,10 +70,11 @@ export function ReelsView({ data, tzLabel }) {
               <VStack gap={0.5}>
                 <HStack gap={2} vAlign="center" wrap="wrap">
                   <Heading level={2}>Estimated time spent scrolling</Heading>
-                  <Token label={`Meta ${data.windows.reelsViewed} log`} size="sm" color="orange" />
+                  <Token label="Estimated" size="sm" color="orange" />
+                  <Token label={`Meta ${data.windows.reelsViewed} log`} size="sm" color="gray" />
                 </HStack>
                 <Text type="supporting" color="secondary">
-                  {modeLabel} · based on minute-level timestamps across {wt.elapsedDays} days
+                  {modeLabel}
                 </Text>
               </VStack>
 
@@ -72,27 +84,28 @@ export function ReelsView({ data, tzLabel }) {
                 value={watchMode}
                 onChange={setWatchMode}
               >
-                <SegmentedControlItem value="actual" label="Timestamps" />
+                <SegmentedControlItem value="range" label="30–60s" />
                 <SegmentedControlItem value="15" label="15s" />
                 <SegmentedControlItem value="20" label="20s" />
                 <SegmentedControlItem value="30" label="30s" />
                 <SegmentedControlItem value="45" label="45s" />
+                <SegmentedControlItem value="60" label="60s" />
               </SegmentedControl>
             </HStack>
 
             <Grid columns={{ minWidth: 180, max: 4 }} gap={3}>
               <StatCard
-                label="Observed window"
-                value={`${fmt(hrs)}h`}
-                note={`${hrsPerDay} hrs / day average`}
-                tag={data.windows.reelsViewed}
+                label="Observed window (est.)"
+                value={observedValue}
+                note={observedNote}
+                tag={isRange ? '30–60s/reel' : data.windows.reelsViewed}
                 accent
                 subtle
               />
               <StatCard
-                label="Projected yearly"
-                value={`~${fmt(estYrHrs)}h`}
-                note={`~${estYrDays} full days / year`}
+                label="Projected yearly (est.)"
+                value={yearlyValue}
+                note={yearlyNote}
                 tag="Est. 1 yr"
                 subtle
               />
@@ -106,7 +119,7 @@ export function ReelsView({ data, tzLabel }) {
               <StatCard
                 label="Longest binge"
                 value={`${fmt(wt.longestSessionMin)}m`}
-                note={`${wt.itemsPerActiveMin} reels / active min`}
+                note={`Across ${wt.elapsedDays} days`}
                 tag={data.windows.reelsViewed}
                 subtle
               />
@@ -119,19 +132,19 @@ export function ReelsView({ data, tzLabel }) {
                   {wt7.posts ? (
                     <MetadataListItem label={`Feed posts viewed (${data.windows.feed7d})`}>
                       <Text type="code" size="xsm" hasTabularNumbers>
-                        {wt7.posts.activeMinutes} active min (~{wt7.posts.estActiveHoursPerYear} hrs/yr pace)
+                        {fmt(data.account.adsAndTracking.postsViewed7d || wt7.posts.items)} posts logged
                       </Text>
                     </MetadataListItem>
                   ) : null}
                   {wt7.ads ? (
-                    <MetadataListItem label="Ads encountered (upper bound*)">
+                    <MetadataListItem label={`Ads encountered (${data.windows.feed7d})`}>
                       <Text type="code" size="xsm" hasTabularNumbers>
-                        {wt7.ads.activeMinutes} active min (~{wt7.ads.estActiveHoursPerYear} hrs/yr pace)
+                        {fmt(data.account.adsAndTracking.adsViewed7d || wt7.ads.items)} ads logged
                       </Text>
                     </MetadataListItem>
                   ) : null}
                   {wt7.videos ? (
-                    <MetadataListItem label={`videos_watched (${wt7.videos.activeHours} hrs)`}>
+                    <MetadataListItem label={`videos_watched (${fmt(data.account.adsAndTracking.videosWatched7d || wt7.videos.items)})`}>
                       <Text type="supporting" color="secondary">Overlaps Reels above — not added</Text>
                     </MetadataListItem>
                   ) : null}
@@ -140,7 +153,7 @@ export function ReelsView({ data, tzLabel }) {
             ) : null}
 
             <Text type="supporting" color="disabled">
-              *Meta exports minute-level timestamps only, so an isolated ad still counts as 1 active minute. Active-minute time avoids inflating gaps between sessions.
+              Estimated from logged reel counts at 30–60s per reel (or the selected preset), since Meta exports minute-level timestamps without playback duration or replay counts.
             </Text>
           </VStack>
         </Card>

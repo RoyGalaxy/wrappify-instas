@@ -1,4 +1,5 @@
 // Generates crisp editorial PNG recap cards (9:16 Story or 4:5 Feed) 100% locally via Canvas.
+import { getWatchTimeRange } from './format.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -137,6 +138,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
   const m = dataset.messages;
   const e = dataset.engagement;
   const wt = e.reelsViewed?.watchTime;
+  const wtRange = getWatchTimeRange(wt, e.reelsViewed?.count);
   const peakDm = peakOf(m.heat);
   const topSharedPct = m.totalMessages > 0 ? Math.round((m.totalSharedLinks / m.totalMessages) * 100) : 0;
 
@@ -144,7 +146,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
     { label: 'DIRECT MESSAGES', value: fmt(m.totalMessages), sub: `${fmt(m.totalSent)} sent · ${fmt(m.totalReceived)} recv` },
     { label: 'REELS & POSTS SHARED', value: fmt(m.totalSharedLinks), sub: `${topSharedPct}% of all messages` },
     { label: 'LIKES & SAVES', value: fmt(e.liked.count + e.saved.count), sub: `${fmt(e.liked.count)} liked · ${fmt(e.saved.count)} saved` },
-    { label: 'REELS PACE (EST.)', value: wt ? `~${fmt(wt.estActiveHoursPerYear)}h` : '—', sub: wt ? `~${wt.estActiveDaysPerYear} full days / year` : 'Not in export' },
+    { label: 'REELS TIME (EST.)', value: wtRange ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h` : '—', sub: wtRange ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} days/yr · 30–60s/reel` : 'Not in export' },
     { label: `PEAK DM HOUR (${tzLabel})`, value: m.totalMessages > 0 ? `${DAYS[peakDm.day]} ${fmtHour(peakDm.hour)}` : '—', sub: m.totalMessages > 0 ? `${fmt(peakDm.count)} msgs in slot` : 'No DM timestamps' },
     { label: 'ADVERTISERS MATCHED', value: fmt(dataset.account.adsAndTracking.advertisersCount), sub: `${fmt(dataset.account.adsAndTracking.categories.length)} interest categories` },
   ];
@@ -174,7 +176,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
 
     ctx.font = `500 ${format === 'story' ? 58 : 44}px "DM Sans", system-ui, sans-serif`;
     ctx.fillStyle = idx === 3 ? '#e8725a' : '#ededed';
-    ctx.fillText(st.value, x + 28, y + (format === 'story' ? 142 : 104));
+    ctx.fillText(st.value, x + 28, y + (format === 'story' ? 142 : 104), boxW - 56);
 
     ctx.font = '400 20px "DM Sans", system-ui, sans-serif';
     ctx.fillStyle = '#a1a1a6';
