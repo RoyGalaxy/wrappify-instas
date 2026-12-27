@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vercel/
+instagram-*/
+*.zip
+web/data/wrapped.json
+web/media/
+.DS_Store
+
+.vercel
