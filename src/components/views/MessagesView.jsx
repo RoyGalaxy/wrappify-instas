@@ -85,16 +85,22 @@ export function MessagesView({ data }) {
     {
       key: 'split',
       header: 'Sent / recv',
-      width: 104,
+      width: 136,
       align: 'end',
       renderCell: (t) => {
         const sp = t.messages > 0 ? (t.sent / t.messages) * 100 : 0;
+        const rp = t.messages > 0 ? 100 - sp : 0;
         return (
-          <SplitBar
-            pct={sp}
-            compact
-            title={`Sent ${fmt(t.sent)} · Received ${fmt(t.received)}`}
-          />
+          <VStack gap={1} hAlign="end">
+            <Text type="code" size="xsm" color="secondary" hasTabularNumbers textWrap="nowrap">
+              {fmt(t.sent)} / {fmt(t.received)}
+            </Text>
+            <SplitBar
+              pct={sp}
+              compact
+              title={`Sent ${fmt(t.sent)} (${sp.toFixed(1)}%) · Received ${fmt(t.received)} (${rp.toFixed(1)}%)`}
+            />
+          </VStack>
         );
       },
     },
@@ -186,11 +192,25 @@ export function MessagesView({ data }) {
                 Identified by profile display name and attachment markers
               </Text>
             </VStack>
-            <Text type="code" size="xsm" color="secondary" hasTabularNumbers>
-              {sentPct.toFixed(1)}% sent · {recvPct.toFixed(1)}% received
-            </Text>
+            <HStack gap={4} wrap="wrap" vAlign="center">
+              <HStack gap={1.5} vAlign="center">
+                <span className="legend-dot" style={{ background: 'var(--color-accent)' }} />
+                <Text type="code" size="xsm" color="primary" hasTabularNumbers>
+                  {fmt(m.totalSent)} sent ({sentPct.toFixed(1)}%)
+                </Text>
+              </HStack>
+              <HStack gap={1.5} vAlign="center">
+                <span className="legend-dot" style={{ background: 'var(--series-2)' }} />
+                <Text type="code" size="xsm" color="secondary" hasTabularNumbers>
+                  {fmt(m.totalReceived)} received ({recvPct.toFixed(1)}%)
+                </Text>
+              </HStack>
+            </HStack>
           </HStack>
-          <SplitBar pct={sentPct} />
+          <SplitBar
+            pct={sentPct}
+            title={`Sent ${fmt(m.totalSent)} (${sentPct.toFixed(1)}%) · Received ${fmt(m.totalReceived)} (${recvPct.toFixed(1)}%)`}
+          />
         </VStack>
       </Card>
 
