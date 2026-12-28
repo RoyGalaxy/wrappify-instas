@@ -10,9 +10,10 @@ import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { cleanText, fmt } from '../../utils/format.js';
+import { formatDateInTz } from '../../parser/time.js';
 import { RankList, SplitBar, StatCard } from '../Charts.jsx';
 
-export function AudienceView({ data, workerActive, mediaUrls, onOpenStory }) {
+export function AudienceView({ data, tz, workerActive, mediaUrls, onOpenStory }) {
   const a = data.audience;
   const r = a.reach;
   const inter = a.interactions;
@@ -147,7 +148,9 @@ export function AudienceView({ data, workerActive, mediaUrls, onOpenStory }) {
                         )}
                       </section>
                       <VStack gap={0.5}>
-                        <Text type="code" size="3xs" color="disabled">{s.date || '—'}</Text>
+                        <Text type="code" size="3xs" color="disabled">
+                          {(tz && Number.isFinite(s.dateUtcMs) ? formatDateInTz(s.dateUtcMs, tz) : s.date) || '—'}
+                        </Text>
                         <Text type="supporting" maxLines={2}>{cleanText(s.caption, 'Untitled story')}</Text>
                       </VStack>
                       <Grid columns={3} gap={1}>

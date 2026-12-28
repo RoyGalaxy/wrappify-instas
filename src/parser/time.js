@@ -11,20 +11,27 @@ export function makeHeatmap() {
   return Array.from({ length: 7 }, () => Array(24).fill(0));
 }
 
-// Parses Meta HTML displayed timestamp ("Dec 26, 2026 6:21 am") as naive epoch ms.
+// Parses Meta HTML displayed timestamp ("Dec 26, 2026 6:21 am" or 24-hour "Dec 26, 2026 18:21") as naive epoch ms.
 export function parseDisplayedTs(str) {
   if (!str) return null;
   const cleaned = String(str).trim().replace(/\s+/g, ' ');
   const m = cleaned.match(
-    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s+(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap]m)$/i
+    /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s+(\d{4})\s+(\d{1,2}):(\d{2})(?:\s*([ap]m))?$/i
   );
   if (!m) return null;
   const mon = MONTH_MAP[m[1].toLowerCase()];
   let hr = Number(m[4]);
-  const ap = m[6].toLowerCase();
+  const ap = m[6] ? m[6].toLowerCase() : '';
   if (ap === 'pm' && hr !== 12) hr += 12;
   if (ap === 'am' && hr === 12) hr = 0;
+  if (hr < 0 || hr > 23) return null;
   return Date.UTC(Number(m[3]), mon, Number(m[2]), hr, Number(m[5]));
+}
+
+export function getYearInTz(utcMs, tz = 'UTC') {
+  if (!Number.isFinite(utcMs)) return null;
+  const d = formatDateInTz(utcMs, tz);
+  return d ? Number(d.slice(0, 4)) : null;
 }
 
 // Auto-detects the export's fixed HTML display offset (e.g. -480 min for UTC-8) by comparing

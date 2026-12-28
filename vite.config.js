@@ -12,6 +12,7 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: 'es2022',
+    assetsInlineLimit: 0,
   },
   server: {
     port: 4173,

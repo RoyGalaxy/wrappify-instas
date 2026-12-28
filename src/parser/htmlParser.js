@@ -7,6 +7,7 @@ import {
   detectHtmlSourceOffsetMin,
   formatDateInTz,
   formatOffset,
+  getYearInTz,
   parseDisplayedTs,
   serializeBuckets,
 } from './time.js';
@@ -24,6 +25,7 @@ import {
   extractHandleFromFilename,
   formatWindowBadge,
   makeUnifiedCreators,
+  parseCount,
   recordBucketUtc,
   topN,
 } from './shared.js';
@@ -222,8 +224,18 @@ function parseIndexLinks(mainHtml) {
 }
 
 export async function parseHtmlExport(vfs, detection, opts = {}) {
-  const { onProgress = () => {}, defaultTz = 'UTC', overrideOwnerName = null } = opts;
+  const { onProgress = () => {}, defaultTz = 'UTC', overrideOwnerName = null, filterYear = null } = opts;
   const buckets = buildEmptyBucketMap();
+  const warnings = [];
+  let filteredOutCount = 0;
+  const inYear = (utcMs) => {
+    if (!filterYear) return true;
+    if (!Number.isFinite(utcMs)) return false;
+    const yr = getYearInTz(utcMs, defaultTz);
+    if (yr === filterYear) return true;
+    filteredOutCount++;
+    return false;
+  };
 
   onProgress({ stage: 'profile', detail: 'Reading profile & timezone metadata…', current: 0, total: 1 });
 
@@ -272,10 +284,12 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
   // per-thread immediately after scanning all threads using detected ownerSet.
   const markerConfirmed = new Set();
   if (overrideOwnerName) markerConfirmed.add(overrideOwnerName);
-  const dmSharedCreators = {};
-  const dmSharedShortcodes = {};
-  const dmSharedMeta = {};
-  const reactionEmojis = {};
+  const markerSendersByThread = new Map();
+  const globalSenderCounts = Object.create(null);
+  const dmSharedCreators = Object.create(null);
+  const dmSharedShortcodes = Object.create(null);
+  const dmSharedMeta = Object.create(null);
+  const reactionEmojis = Object.create(null);
   const emojiRegex = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\u200D(?:\p{Emoji_Presentation}|\p{Extended_Pictographic})|\uFE0F)*/gu;
 
   let totalMessages = 0;
@@ -288,6 +302,8 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
   let totalPdf = 0;
   let msgMinUtc = null;
   let msgMaxUtc = null;
+  let rawMessageCards = 0;
+  let parsedDatedCards = 0;
 
   // Temporary lightweight per-thread sender breakdown for exact sent/recv attribution after owner detection
   const threadRecords = [];
@@ -316,15 +332,15 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
     let pdfs = 0;
     let tMin = null;
     let tMax = null;
-    const senderCounts = {};
+    const senderCounts = Object.create(null);
     const senderBuckets = new Map(); // sender -> Map(halfHourBucket, count)
     const threadSendersSet = new Set();
-    let threadMarkerSenders = new Set();
 
     for (let pIdx = 0; pIdx < parts.length; pIdx++) {
       const html = await vfs.getText(parts[pIdx]);
       if (pIdx === 0) title = extractTitle(html) || folder;
       const cards = getTopLevelDivs(extractMain(html));
+      rawMessageCards += cards.length;
 
       for (const c of cards) {
         const dispTs = getCardTimestamp(c);
@@ -337,8 +353,10 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
           }
           continue;
         }
+        parsedDatedCards++;
 
         const utcMs = dispTs + toUtcMs;
+        if (!inYear(utcMs)) continue;
         msgCount++;
         totalMessages++;
         if (msgMinUtc === null || utcMs < msgMinUtc) msgMinUtc = utcMs;
@@ -349,6 +367,7 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
         const senderM = c.match(/<h2[^>]*class="[^"]*_a6-h[^"]*"[^>]*>([\s\S]*?)<\/h2>/i);
         const sender = senderM ? stripTags(senderM[1]) : 'Unknown';
         senderCounts[sender] = (senderCounts[sender] || 0) + 1;
+        globalSenderCounts[sender] = (globalSenderCounts[sender] || 0) + 1;
         threadSendersSet.add(sender);
 
         if (!senderBuckets.has(sender)) senderBuckets.set(sender, new Map());
@@ -356,8 +375,8 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
         recordBucketUtc(buckets.messagesTotal, utcMs);
 
         if (/<div>You sent an attachment\.<\/div>/.test(c) && sender !== 'Unknown') {
-          markerConfirmed.add(sender);
-          threadMarkerSenders.add(sender);
+          if (!markerSendersByThread.has(sender)) markerSendersByThread.set(sender, new Set());
+          markerSendersByThread.get(sender).add(folder);
         }
 
         // Shared IG posts/reels/stories
@@ -409,6 +428,7 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       }
     }
 
+    if (filterYear && msgCount === 0) continue;
     const source = threadsAppSet.has(folder) ? 'threads' : (igSet.has(folder) ? 'instagram' : (inboxThreads.length && igSet.size === 0 ? 'instagram' : 'other'));
     threadSendersForHeuristic.push({ isGroup, senders: [...threadSendersSet] });
     threadRecords.push({
@@ -431,11 +451,23 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
     });
   }
 
+  if (rawMessageCards > 0 && parsedDatedCards === 0) {
+    warnings.push(
+      `Found ${rawMessageCards} message card(s) in HTML inbox files, but none had a readable English date. Make sure your Instagram language is set to English before exporting.`
+    );
+  }
+
+  // Only trust "You sent an attachment." if the same sender triggers it across multiple threads.
+  for (const [sender, folders] of markerSendersByThread.entries()) {
+    if (folders.size >= 2) markerConfirmed.add(sender);
+  }
+
   // Resolve owner display name(s) accurately
   const ownerInfo = computeOwnerCandidates({
     profileName: overrideOwnerName || profileKv.Name || '',
     markerConfirmed,
     threadSendersList: threadSendersForHeuristic,
+    senderCounts: globalSenderCounts,
   });
   const ownerSet = ownerInfo.ownerSet;
 
@@ -475,6 +507,7 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       pdfs: tr.pdfs,
       firstDate: tr.tMin ? formatDateInTz(tr.tMin, defaultTz) : null,
       lastDate: tr.tMax ? formatDateInTz(tr.tMax, defaultTz) : null,
+      lastUtcMs: tr.tMax || null,
     };
   });
   threadList.sort((a, b) => b.messages - a.messages);
@@ -487,8 +520,8 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
   // Helper to parse engagement files (liked, saved, viewed, storyLikes, postsViewed, videosWatched, adsViewed, notInterested)
   async function parseEngagement(rel, bucketMap, keepShortcodes = true, keepUtcList = false) {
     const html = await vfs.getText(rel);
-    const creators = {};
-    const hashtags = {};
+    const creators = Object.create(null);
+    const hashtags = Object.create(null);
     const types = { reel: 0, post: 0, video: 0, story: 0, profile: 0, other: 0 };
     const codes = keepShortcodes ? new Set() : null;
     const utcList = keepUtcList ? [] : null;
@@ -502,8 +535,15 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       return { count, creators, hashtags, types, codes, utcList, urlSet, recent, codeLookup, minUtc, maxUtc };
     }
     const cards = getTopLevelDivs(extractMain(html));
+    let datedCount = 0;
     for (const c of cards) {
       const item = extractMediaCard(c, toUtcMs);
+      if (item.utcMs !== null) {
+        datedCount++;
+        if (!inYear(item.utcMs)) continue;
+      } else if (filterYear) {
+        continue;
+      }
       count++;
       types[item.type] = (types[item.type] || 0) + 1;
       if (item.username) creators[item.username] = (creators[item.username] || 0) + 1;
@@ -522,6 +562,9 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       if (item.shortcode && (keepShortcodes && rel.includes('liked') || rel.includes('saved')) && !codeLookup.has(item.shortcode)) {
         codeLookup.set(item.shortcode, { url: item.url, username: item.username, caption: item.caption.slice(0, 100) });
       }
+    }
+    if (cards.length > 0 && datedCount === 0) {
+      warnings.push(`Found ${cards.length} item(s) in ${basenameOf(rel)} with no readable English timestamps.`);
     }
     return { count, creators, hashtags, types, codes, utcList, urlSet, recent, codeLookup, minUtc, maxUtc };
   }
@@ -589,38 +632,41 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
   const storyInsightCards = getTopLevelDivs(extractMain(await vfs.getText('logged_information/past_instagram_insights/stories.html')));
   const insightByFile = {};
   for (const c of storyInsightCards) {
-    const srcM = c.match(/src="([^"]+\.(?:mp4|jpg|jpeg|png))"/i);
+    const srcM = c.match(/src="([^"]+\.(?:mp4|mov|jpg|jpeg|png|webp|gif|heic))"/i);
     const key = srcM ? basenameOf(srcM[1]) : '';
     if (!key) continue;
     insightByFile[key] = {
-      reached: Number(extractField(c, 'Accounts reached') || 0),
-      impressions: Number(extractField(c, 'Impressions') || 0),
-      replies: Number(extractField(c, 'Replies') || 0),
-      shares: Number(extractField(c, 'Shares') || 0),
-      reactions: Number(extractField(c, 'Reactions') || 0),
-      forward: Number(extractField(c, 'Forward') || 0),
-      back: Number(extractField(c, 'Back') || 0),
-      nextStory: Number(extractField(c, 'Next story') || 0),
-      exited: Number(extractField(c, 'Exited') || 0),
-      profileVisits: Number(extractField(c, 'Profile visits') || 0),
+      reached: parseCount(extractField(c, 'Accounts reached')),
+      impressions: parseCount(extractField(c, 'Impressions')),
+      replies: parseCount(extractField(c, 'Replies')),
+      shares: parseCount(extractField(c, 'Shares')),
+      reactions: parseCount(extractField(c, 'Reactions')),
+      forward: parseCount(extractField(c, 'Forward')),
+      back: parseCount(extractField(c, 'Back')),
+      nextStory: parseCount(extractField(c, 'Next story')),
+      exited: parseCount(extractField(c, 'Exited')),
+      profileVisits: parseCount(extractField(c, 'Profile visits')),
     };
   }
   const stories = [];
   const storyMediaPaths = {};
   for (const c of storyMediaCards) {
-    const srcM = c.match(/src="([^"]+\.(?:mp4|jpg|jpeg|png))"/i);
+    const srcM = c.match(/src="([^"]+\.(?:mp4|mov|jpg|jpeg|png|webp|gif|heic))"/i);
     const relPath = srcM ? decodeHtml(srcM[1]) : '';
     const file = relPath ? basenameOf(relPath) : '';
     if (file && relPath && vfs.has(relPath)) storyMediaPaths[file] = relPath;
     const captionM = c.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
     const caption = captionM ? stripTags(captionM[1]) : '';
     const dispTs = getCardTimestamp(c);
+    const storyUtc = dispTs !== null ? dispTs + toUtcMs : null;
+    if (filterYear && storyUtc !== null && !inYear(storyUtc)) continue;
     stories.push({
       file,
-      mediaKind: /\.(?:jpg|jpeg|png)$/i.test(file) ? 'image' : 'video',
+      mediaKind: /\.(?:jpg|jpeg|png|webp|gif|heic)$/i.test(file) ? 'image' : 'video',
       mediaUrl: null,
       caption: caption || 'Untitled story',
-      date: dispTs ? formatDateInTz(dispTs + toUtcMs, defaultTz) : null,
+      date: storyUtc !== null ? formatDateInTz(storyUtc, defaultTz) : null,
+      dateUtcMs: storyUtc,
       ...(insightByFile[file] || {}),
     });
   }
@@ -628,15 +674,17 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
   // Polls
   const polls = getTopLevelDivs(extractMain(await vfs.getText('your_instagram_activity/story_interactions/polls.html'))).map((c) => {
     const dispTs = getCardTimestamp(c);
+    const utcMs = dispTs !== null ? dispTs + toUtcMs : null;
+    if (filterYear && utcMs !== null && !inYear(utcMs)) return null;
     const owner = extractOwner(c);
     const options = ['Option 1', 'Option 2', 'Option 3', 'Option 4'].map((k) => extractField(c, k)).filter(Boolean);
     return {
       question: extractField(c, 'Question') || 'Poll',
       options,
       owner: owner.username,
-      date: dispTs ? formatDateInTz(dispTs + toUtcMs, defaultTz) : null,
+      date: utcMs !== null ? formatDateInTz(utcMs, defaultTz) : null,
     };
-  });
+  }).filter(Boolean);
 
   // Multi-part comments
   async function parseCommentsList(paths) {
@@ -645,10 +693,12 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       const cards = getTopLevelDivs(extractMain(await vfs.getText(p)));
       for (const c of cards) {
         const dispTs = parseDisplayedTs(extractField(c, 'Time'));
+        const utcMs = dispTs !== null ? dispTs + toUtcMs : null;
+        if (filterYear && utcMs !== null && !inYear(utcMs)) continue;
         out.push({
           comment: extractField(c, 'Comment'),
           mediaOwner: sanitizeHandle(extractField(c, 'Media Owner')),
-          date: dispTs ? formatDateInTz(dispTs + toUtcMs, defaultTz) : null,
+          date: utcMs !== null ? formatDateInTz(utcMs, defaultTz) : null,
         });
       }
     }
@@ -691,6 +741,7 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
     for (const m of main.matchAll(/<h2[^>]*>(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))<\/h2>/gi)) {
       const utcMs = Date.parse(m[1]);
       if (!Number.isFinite(utcMs)) continue;
+      if (filterYear && !inYear(utcMs)) continue;
       count++;
       if (targetBuckets) recordBucketUtc(targetBuckets, utcMs);
     }
@@ -769,8 +820,16 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       emojiPongHighScore: profileKv['Emoji Pong High Score'] || '',
       signupDate,
       generatedAtUtc: asideMeta.generatedAtUtc,
-      requestedStart: asideMeta.requestedStart || (msgMinUtc ? formatDateInTz(msgMinUtc, defaultTz) : null),
-      requestedEnd: asideMeta.requestedEnd || (msgMaxUtc ? formatDateInTz(msgMaxUtc, defaultTz) : null),
+      requestedStart: filterYear
+        ? (msgMinUtc ? formatDateInTz(msgMinUtc, defaultTz) : `${filterYear}-01-01`)
+        : (asideMeta.requestedStart || (msgMinUtc ? formatDateInTz(msgMinUtc, defaultTz) : null)),
+      requestedEnd: filterYear
+        ? (msgMaxUtc ? formatDateInTz(msgMaxUtc, defaultTz) : `${filterYear}-12-31`)
+        : (asideMeta.requestedEnd || (msgMaxUtc ? formatDateInTz(msgMaxUtc, defaultTz) : null)),
+      filterYear: filterYear || null,
+      filteredOutCount,
+      warnings,
+      failedFiles: [],
       sourceOffsetMin: offsetInfo.offsetMin,
       sourceOffsetDetected: offsetInfo.detected,
       exportTimezoneNote: `Meta HTML displays timestamps at ${formatOffset(offsetInfo.offsetMin)}${offsetInfo.detected ? ' (auto-detected from login activity)' : ' (default Meta HTML offset)'}.`,
@@ -800,7 +859,7 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
       overlap,
     },
     messages: {
-      totalThreads: inboxThreads.length,
+      totalThreads: threadList.length,
       instagramThreads: igSet.size || threadList.filter((t) => t.source === 'instagram').length,
       threadsAppThreads: threadsAppSet.size || threadList.filter((t) => t.source === 'threads').length,
       groupThreads: threadList.filter((t) => t.isGroup).length,
@@ -883,35 +942,35 @@ export async function parseHtmlExport(vfs, detection, opts = {}) {
     audience: {
       hasInsights: Boolean(audKv.Followers || reachKv['Accounts Reached'] || interKv['Content Interactions']),
       dateRange: audKv['Date Range'] || '',
-      followersTotal: Number(audKv.Followers || 0),
+      followersTotal: parseCount(audKv.Followers),
       followersDelta: audKv['Followers Delta'] || '',
-      follows90d: Number(audKv.Follows || 0),
-      unfollows90d: Number(audKv.Unfollows || 0),
-      overallFollowersDelta: Number(audKv['Overall followers'] || 0),
+      follows90d: parseCount(audKv.Follows),
+      unfollows90d: parseCount(audKv.Unfollows),
+      overallFollowersDelta: parseCount(audKv['Overall followers']),
       cities: parsePctString(audKv['Follower Percentage by City']),
       countries: parsePctString(audKv['Follower Percentage by Country']),
       ageAll: parsePctString(audKv['Follower Percentage by Age for All Genders']),
       menPct: parseFloat(audKv['Total Follower Percentage for Men'] || '0') || 0,
       womenPct: parseFloat(audKv['Total Follower Percentage for Women'] || '0') || 0,
       reach: {
-        accountsReached: Number(reachKv['Accounts Reached'] || 0),
+        accountsReached: parseCount(reachKv['Accounts Reached']),
         delta: reachKv['Accounts Reached Delta'] || '',
         followersPct: parseFloat(reachKv.Followers || '0') || 0,
         nonFollowersPct: parseFloat(reachKv['Non-Followers'] || '0') || 0,
-        impressions: Number(reachKv.Impressions || 0),
+        impressions: parseCount(reachKv.Impressions),
         impressionsDelta: reachKv['Impressions Delta'] || '',
-        profileVisits: Number(reachKv['Profile visits'] || 0),
+        profileVisits: parseCount(reachKv['Profile visits']),
         profileVisitsDelta: reachKv['Profile Visits Delta'] || '',
       },
       interactions: {
-        total: Number(interKv['Content Interactions'] || 0),
-        posts: Number(interKv['Post Interactions'] || 0),
-        stories: Number(interKv['Story Interactions'] || 0),
-        reels: Number(interKv['Reels Interactions'] || 0),
-        reelsLikes: Number(interKv['Reels Likes'] || 0),
-        reelsShares: Number(interKv['Reels Shares'] || 0),
-        storyReplies: Number(interKv['Story Replies'] || 0),
-        accountsEngaged: Number(interKv['Accounts engaged'] || 0),
+        total: parseCount(interKv['Content Interactions']),
+        posts: parseCount(interKv['Post Interactions']),
+        stories: parseCount(interKv['Story Interactions']),
+        reels: parseCount(interKv['Reels Interactions']),
+        reelsLikes: parseCount(interKv['Reels Likes']),
+        reelsShares: parseCount(interKv['Reels Shares']),
+        storyReplies: parseCount(interKv['Story Replies']),
+        accountsEngaged: parseCount(interKv['Accounts engaged']),
       },
       stories,
     },

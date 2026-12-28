@@ -2,7 +2,7 @@
 
 > **Purpose:** Reference specification for Gemini Web (or any LLM / developer) to accurately understand, parse, query, and build analytics (e.g., an *Instagram Wrapped* app/dashboard) on this Instagram data export **without** needing the raw 77 MB archive uploaded directly.
 >
-> **Privacy note:** This document contains **structure, schemas, counts, date ranges, and verified quirks only**. Sensitive personal values (emails, phone numbers, IP addresses, GPS coordinates, cookies, device IDs, synced contacts, private message bodies, and third-party usernames) are intentionally omitted or replaced with placeholders.
+> **Privacy note:** This document contains **structure, schemas, example counts, date ranges, and verified quirks only**. All account handles, dates, and counts below are anonymized example placeholders. Sensitive personal values (emails, phone numbers, IP addresses, GPS coordinates, cookies, device IDs, synced contacts, private message bodies, and third-party usernames) are intentionally omitted or replaced with placeholders.
 
 ---
 
@@ -10,8 +10,8 @@
 
 | Property | Value |
 | --- | --- |
-| **Root folder** | `instagram-roy_galaxy.dev-2026-12-26-ReAOO2W2/` (also present as `.zip` archive alongside it) |
-| **Account handle (export owner)** | `roy_galaxy.dev` |
+| **Root folder** | `instagram-example_user-2026-12-26-EXAMPLE1/` (also present as `.zip` archive alongside it) |
+| **Account handle (export owner)** | `example_user` *(synthetic placeholder)* |
 | **Export format** | **HTML** (NOT JSON!) — Meta's "HTML download" format |
 | **Requested date range** | `2025-12-26T14:48Z` to `2026-12-26T14:48Z` (1 year; note some files hold older lifetime data or shorter 7–30 day rolling windows) |
 | **Generated timestamp** | `2026-12-26T15:00Z` (see **Timezone Trap** below!) |
@@ -51,7 +51,7 @@
 ## 2. Complete Directory Tree
 
 ```text
-instagram-roy_galaxy.dev-2026-12-26-ReAOO2W2/
+instagram-example_user-2026-12-26-EXAMPLE1/
 ├── start_here.html                                         # Root navigation page (70 links)
 ├── files/
 │   └── Instagram-Logo.png                                  # Header logo used by all HTML pages
@@ -230,9 +230,9 @@ Every `.html` file shares the exact same Meta boilerplate:
 ### 4.2 `connections/`
 | Path | Size | Top Cards | Date Range | Structure / Fields | Links |
 | --- | ---: | ---: | --- | --- | --- |
-| `contacts/synced_contacts.html` | 243 KB | **560** | — | `Contact Information` (560), `First Name` (558), `Last Name` (538). *(Highly sensitive PII!)* | — |
-| `followers_and_following/followers_1.html` | 18 KB | **16** | `2026-01-28` → `2026-12-15` | Flat card: `<a>username</a>` (`https://www.instagram.com/<handle>`) + `<div>timestamp</div>`. *(Note: only 16 entries here vs **151** total followers in `audience_insights.html` — reflects the 1-year export window, i.e., **new followers gained during the requested year**!)* | 16 IG profile URLs |
-| `followers_and_following/following.html` | 75 KB | **194** | `2021-01-12` → `2026-12-18` | Card with `<h2>username</h2>` + `<a>https://www.instagram.com/_u/<handle></a>` + `<div>timestamp</div>`. *(Note `/_u/` path prefix!)* | 194 IG profile URLs |
+| `contacts/synced_contacts.html` | ~240 KB | *N* | — | `Contact Information`, `First Name`, `Last Name`. *(Highly sensitive PII!)* | — |
+| `followers_and_following/followers_1.html` | ~18 KB | *N (export window)* | `2026-xx-xx` → `2026-xx-xx` | Flat card: `<a>username</a>` (`https://www.instagram.com/<handle>`) + `<div>timestamp</div>`. *(Note: only entries from the requested window — far smaller than total followers in `audience_insights.html`!)* | IG profile URLs |
+| `followers_and_following/following.html` | ~75 KB | *N (lifetime)* | `YYYY-xx-xx` → `2026-xx-xx` | Card with `<h2>username</h2>` + `<a>https://www.instagram.com/_u/<handle></a>` + `<div>timestamp</div>`. *(Note `/_u/` path prefix!)* | IG profile URLs |
 | `followers_and_following/custom_lists.html` | 15 KB | **1** | `2026-03-05` | `Name`, `Update time`. | — |
 | `followers_and_following/recent_follow_requests.html` | 15 KB | **1** | `2026-12-15` | `Name`, `Username`, timestamp. | — |
 | `followers_and_following/blocked_profiles.html` | 15 KB | **1** | `2026-04-16` | `Name`, `Username`, timestamp. | — |
@@ -265,9 +265,9 @@ Every `.html` file shares the exact same Meta boilerplate:
 | Path | Size | Top Cards | Date Range | Structure / Fields | Media / Links |
 | --- | ---: | ---: | --- | --- | --- |
 | `link_history/link_history.html` | 18 KB | **3** | `2026-11-29` → `2026-12-23` | `Website link you visited`, `Title of website page you visited`, `Website session start time`, `Website session end time`. | — |
-| `past_instagram_insights/audience_insights.html` | 18 KB | **1** | `Sep 27 - Dec 25` *(90-day snapshot)* | Single key-value table: `Followers` (**151**), `Followers Delta`, `Follows` (173), `Unfollows` (178), `Overall followers` (−5), `Follower Percentage by City` / `Country` / `Age` / `Gender`, and `Monday`–`Sunday Follower Activity` (comma-separated strings!). | — |
-| `past_instagram_insights/content_interactions.html` | 17 KB | **1** | `Sep 27 - Dec 25` | `Content Interactions` (19), breakdowns for Post/Story/Video/Reels/Live + deltas, `Story Replies`, `Reels Likes`, `Reels Shares`, `Accounts engaged`, `Engaged Account By Follow Type`. | — |
-| `past_instagram_insights/profiles_reached.html` | 16 KB | **1** | `Sep 27 - Dec 25` | `Accounts Reached` (79), `Followers` (81%), `Non-Followers` (19%), `Impressions` (140), `Profile visits` (34) + deltas. | — |
+| `past_instagram_insights/audience_insights.html` | 18 KB | **1** | `90-day snapshot` | Single key-value table: `Followers` (*example: 1,234*), `Followers Delta`, `Follows`, `Unfollows`, `Overall followers`, `Follower Percentage by City` / `Country` / `Age` / `Gender`, and `Monday`–`Sunday Follower Activity` (comma-separated strings!). | — |
+| `past_instagram_insights/content_interactions.html` | 17 KB | **1** | `90-day snapshot` | `Content Interactions`, breakdowns for Post/Story/Video/Reels/Live + deltas, `Story Replies`, `Reels Likes`, `Reels Shares`, `Accounts engaged`, `Engaged Account By Follow Type`. | — |
+| `past_instagram_insights/profiles_reached.html` | 16 KB | **1** | `90-day snapshot` | `Accounts Reached`, `Followers` (%), `Non-Followers` (%), `Impressions`, `Profile visits` + deltas. | — |
 | `past_instagram_insights/stories.html` | 34 KB | **15** | `2025-12-31` → `2026-10-24` | Per story: `Media Thumbnail`, `Creation Timestamp`, `Navigation`, `Shares`, `Reactions`, `Accounts reached`, `Impressions`, `Forward`, `Next story`, `Exited`, `Replies`, `Back`, `Profile visits`. **Same 15 videos as `media/stories.html` — join by filename!** | 15 local `.mp4` in `media/other/` |
 | `recent_searches/profile_searches.html` | 34 KB | **13** | `2026-12-11` → `2026-12-22` | `h2` = searched username, expiring `cdninstagram.com` avatar link (11/13), timestamp. | 11 CDN links (will expire!) |
 | `recent_searches/recent_searches.html` | 16 KB | **2** | `2026-12-23` | `Search query`, `Update time`. | — |
@@ -303,12 +303,12 @@ Every `.html` file shares the exact same Meta boilerplate:
 ### 4.8 `security_and_login_information/`
 | Path | Size | Top Cards | Date Range | Structure / Fields | Sensitivity |
 | --- | ---: | ---: | --- | --- | --- |
-| `login_and_profile_creation/signup_details.html` | 15 KB | **1** | `2021-01-12` | `Username`, `IP Address`, `Time`, `Email`. | **High (PII)** |
+| `login_and_profile_creation/signup_details.html` | 15 KB | **1** | `YYYY-MM-DD` | `Username`, `IP Address`, `Time`, `Email`. | **High (PII)** |
 | `login_and_profile_creation/last_known_location.html` | 15 KB | **1** | — | `Imprecise Latitude/Longitude`, `Precise Latitude/Longitude`. | **High (GPS)** |
-| `login_and_profile_creation/login_activity.html` | 69 KB | **60** | `2025-12-31` → `2026-12-22` | `h2` = **exact ISO-8601 UTC timestamp** (`+00:00`), table: `Cookie Name`, `IP Address`, `Port`, `Language Code`, `Time` (UTC−8), `User Agent`. | **High (IP/Cookie)** |
-| `login_and_profile_creation/logout_activity.html` | 44 KB | **37** | `2026-10-29` → `2026-12-21` | Same as `login_activity.html` (`Cookie Name` on 5/37). | **High (IP/Cookie)** |
-| `login_and_profile_creation/profile_activity.html` | 195 KB | **123** | `2025-12-31` → `2026-12-22` | `Type`, `Last Login`, `IP address`, `Port number`, `Device ID`, `Cookie`, `App`, `App version`, `User Agent`, `Language`, `Details`, `Previous/New value` (10), `Email address` (3). | **High (PII)** |
-| `login_and_profile_creation/profile_status_changes.html` | 17 KB | **6** | `2026-10-30` → `2026-11-02` | `Time`, `Activation Type` (deactivations/reactivations). | Low |
+| `login_and_profile_creation/login_activity.html` | ~70 KB | *N* | `2025-xx-xx` → `2026-xx-xx` | `h2` = **exact ISO-8601 UTC timestamp** (`+00:00`), table: `Cookie Name`, `IP Address`, `Port`, `Language Code`, `Time` (UTC−8), `User Agent`. | **High (IP/Cookie)** |
+| `login_and_profile_creation/logout_activity.html` | ~44 KB | *N* | `2026-xx-xx` → `2026-xx-xx` | Same as `login_activity.html` (`Cookie Name` on subset). | **High (IP/Cookie)** |
+| `login_and_profile_creation/profile_activity.html` | ~195 KB | *N* | `2025-xx-xx` → `2026-xx-xx` | `Type`, `Last Login`, `IP address`, `Port number`, `Device ID`, `Cookie`, `App`, `App version`, `User Agent`, `Language`, `Details`, `Previous/New value`, `Email address`. | **High (PII)** |
+| `login_and_profile_creation/profile_status_changes.html` | 17 KB | *N* | `2026-xx-xx` → `2026-xx-xx` | `Time`, `Activation Type` (deactivations/reactivations). | Low |
 | `login_and_profile_creation/your_meta_account_password_information.html` | 16 KB | **3** | `2025-10-22` → `2026-12-11` | Identical `<main>` to `personal_information/meta_account/` copy. | Low |
 
 ---
@@ -411,7 +411,7 @@ Every `.html` file shares the exact same Meta boilerplate:
 | Join Key | Files That Can Be Joined | Example Use Case |
 | --- | --- | --- |
 | **Instagram Post/Reel shortcode** (e.g., `DhX4qJoRtYS` from `/reel/<code>/` or `/p/<code>/`) | `stories_viewed.html`, `liked_posts.html`, `saved_posts.html`, `saved_collections.html`, `videos_watched.html`, `posts_viewed.html`, `ads_viewed.html`, `inbox/*/message_1.html` *(strip `?id=...` query params!)* | Reels you **viewed AND liked AND saved AND shared** in DMs! |
-| **Creator / Profile `username`** | All engagement files above + `story_likes.html`, `post_comments_1.html`, `liked_comments.html`, `followers_1.html`, `following.html`, `recently_unfollowed_profiles.html`, `profile_searches.html`, `note_and_repost_interactions.html` | Top creators across every interaction type; mutuals vs non-followers *(note: `followers_1.html` only covers this year's 16 new followers, not all 151!)* |
+| **Creator / Profile `username`** | All engagement files above + `story_likes.html`, `post_comments_1.html`, `liked_comments.html`, `followers_1.html`, `following.html`, `recently_unfollowed_profiles.html`, `profile_searches.html`, `note_and_repost_interactions.html` | Top creators across every interaction type; mutuals vs non-followers *(note: `followers_1.html` only covers new followers from the export window, not total followers!)* |
 | **Local media filename** (e.g., `media/other/<id>.mp4`) | `your_instagram_activity/media/stories.html` ↔ `logged_information/past_instagram_insights/stories.html` | Pair your 15 story videos with their reach, impressions, replies, and forward/exit stats |
 | **Thread folder / `chats.html` vs `threads_app_chats.html`** | `chats.html` (91) + `threads_app_chats.html` (1) → `inbox/<folder>/message_1.html` | Filter Instagram DMs vs Threads App DMs cleanly |
 | **URL path type** | `/reel/` vs `/p/` vs `/video/` vs `/_u/` | Separate Reels vs feed Posts/Carousels vs profile links |
@@ -432,8 +432,8 @@ Every `.html` file shares the exact same Meta boilerplate:
    - **90-day snapshot (`Sep 27 – Dec 25`):** `audience_insights`, `content_interactions`, `profiles_reached`.
    - **30-day window:** `stories_viewed` (`Nov 26 – Dec 26`), `link_history` (`Nov 29 – Dec 23`).
    - **~7-day window (`Dec 19 – Dec 26`):** `posts_viewed`, `videos_watched`, `ads_viewed`, `threads_viewed`.
-   - **Lifetime / older than 1 year:** `following` (since `2021-01-12`), `signup_details` (`2021-01-12`), `threads/followers` & `following` (since `2023-07-06`), `saved_collections` (since `2024-08-17`), `digital_items` (2023–2024), `off_meta` (since `2024-12-25`).
-   - **`followers_1.html` trap:** Contains only **16** entries (`2026-01-28` → `2026-12-15`) while `audience_insights.html` reports **151 total followers**. So `following.html` − `followers_1.html` is **NOT** your true "who doesn't follow me back" list!
+   - **Lifetime / older than 1 year:** `following`, `signup_details`, `threads/followers` & `following`, `saved_collections`, `digital_items`, `off_meta`.
+   - **`followers_1.html` trap:** Contains only new followers from the export window while `audience_insights.html` reports total followers. So `following.html` − `followers_1.html` is **NOT** your true "who doesn't follow me back" list!
 5. **Misleading Folder Name `posts/media/your_posts/`:** Contains 6 `.png` **free digital item icons** linked from `your_ownership_of_digital_items.html`. There is **no** `posts_1.html` (no regular feed posts exported).
 6. **Recursive CSS Class Trap:** `class="pam _3-95 _2ph- _a6-g uiBoxWhite noborder"` is used for **both** top-level records and nested sub-cards (`Owner`, `Hashtags`, `Media`, `Brand partner`). Using `.find_all("div", class_=...)` without `recursive=False` on `<main>` will massively overcount records!
 7. **`saved_collections.html` Duplicate Label `Name`:** Inside each collection card, the label `Name` is used for **both** the collection name and each saved item's `Owner` name. Read collection-level `Name` only from the direct outer `<table>`.
@@ -485,7 +485,7 @@ def top_level_cards(html_path: str):
 ## 9. Privacy & Sensitive Files Checklist
 
 **Do NOT paste or upload these raw files to Gemini Web or commit them to a public repo:**
-- `connections/contacts/synced_contacts.html` (560 personal contacts)
+- `connections/contacts/synced_contacts.html` (personal contacts)
 - `personal_information/personal_information/confirmed_emails.html`
 - `personal_information/personal_information/unconfirmed_mobile_numbers.html`
 - `personal_information/personal_information/personal_information.html` (date of birth)

@@ -316,14 +316,108 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
             </VStack>
           ) : null}
 
+          {data.meta.warnings?.length ? (
+            <>
+              <Divider />
+              <VStack gap={2}>
+                <Text weight="medium">Import notes ({data.meta.warnings.length})</Text>
+                <VStack gap={1}>
+                  {data.meta.warnings.map((w, i) => (
+                    <Text key={i} type="supporting" color="secondary">{w}</Text>
+                  ))}
+                </VStack>
+              </VStack>
+            </>
+          ) : null}
+
+          {data.meta.failedFiles?.length ? (
+            <>
+              <Divider />
+              <VStack gap={2}>
+                <Text weight="medium">Unreadable files ({data.meta.failedFiles.length})</Text>
+                <HStack gap={1.5} wrap="wrap">
+                  {data.meta.failedFiles.map((f) => <Token key={f} label={f} size="sm" color="orange" />)}
+                </HStack>
+              </VStack>
+            </>
+          ) : null}
+
           <Divider />
 
           <VStack gap={1}>
             <Text weight="medium">Privacy guarantees</Text>
             <Text type="supporting" color="secondary">
-              Wrappify-Insta parses your ZIP strictly inside your browser using a local Web Worker.
-              Emails, phone numbers, IPs, cookies, device IDs, GPS coordinates, synced contacts, and DM text bodies are never extracted.
-              Sanity check redacted <Code>{fmt(data.meta.redactedEmails || 0)}</Code> email(s) and <Code>{fmt(data.meta.redactedIps || 0)}</Code> IP(s).
+              Wrappify-Insta parses your archive strictly inside your browser using a local Web Worker.
+              DM text bodies, passwords, cookies, device IDs, GPS coordinates, and synced contacts are never extracted.
+              Best-effort redaction removed <Code>{fmt(data.meta.redactedEmails || 0)}</Code> email(s),{' '}
+              <Code>{fmt(data.meta.redactedIps || 0)}</Code> IP(s), and{' '}
+              <Code>{fmt(data.meta.redactedPhones || 0)}</Code> phone-like string(s).
+            </Text>
+            <Text type="supporting" color="disabled">
+              This site uses Vercel Web Analytics for anonymous page-view counts only. No Instagram archive data leaves your device.
+            </Text>
+          </VStack>
+        </VStack>
+      </VStack>
+    </Dialog>
+  );
+}
+
+export function PrivacyPolicyModal({ isOpen, onClose }) {
+  return (
+    <Dialog
+      isOpen={isOpen}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      width={620}
+      maxHeight="92dvh"
+      padding={5}
+    >
+      <VStack gap={4}>
+        <DialogHeader
+          title="Privacy policy"
+          subtitle="How Wrappify-Insta handles your data"
+          onOpenChange={(open) => { if (!open) onClose(); }}
+        />
+
+        <VStack gap={3}>
+          <VStack gap={1}>
+            <Text weight="medium">1. Local archive processing</Text>
+            <Text type="supporting" color="secondary">
+              Your Instagram export ZIP or folder is read inside your browser via a local Web Worker.
+              Archive files and parsed Instagram stats are never uploaded to a server.
+            </Text>
+          </VStack>
+
+          <Divider />
+
+          <VStack gap={1}>
+            <Text weight="medium">2. What is extracted &amp; redacted</Text>
+            <Text type="supporting" color="secondary">
+              Only aggregate counts, creator/hashtag rankings, timestamps, and metadata needed for charts are extracted.
+              DM text bodies, cookies, device IDs, GPS coordinates, and synced contacts are skipped.
+              A best-effort pass also redacts emails, IPv4 addresses, and phone-like strings in extracted text.
+            </Text>
+          </VStack>
+
+          <Divider />
+
+          <VStack gap={1}>
+            <Text weight="medium">3. Anonymous page analytics</Text>
+            <Text type="supporting" color="secondary">
+              This site uses Vercel Web Analytics to measure anonymous page visits (no cookies, no cross-site tracking).
+              Analytics never receives your Instagram handle, file names, or archive contents.
+            </Text>
+          </VStack>
+
+          <Divider />
+
+          <VStack gap={1}>
+            <Text weight="medium">4. Browser storage &amp; security headers</Text>
+            <Text type="supporting" color="secondary">
+              Parsed summaries live only in RAM unless you click <Code>Remember</Code>, which saves the sanitized
+              summary JSON in IndexedDB on this device. Clicking <Code>Clear</Code> removes it.
+              The site sets <Code>connect-src &apos;self&apos;</Code> to block requests to third-party domains
+              while allowing same-origin app assets and analytics.
             </Text>
           </VStack>
         </VStack>

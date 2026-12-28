@@ -13,10 +13,11 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { cleanText, fmt, reactionInfo } from '../../utils/format.js';
+import { formatDateInTz } from '../../parser/time.js';
 import { RankList, SplitBar, StatCard } from '../Charts.jsx';
 import { Glyph } from '../Icons.jsx';
 
-export function MessagesView({ data }) {
+export function MessagesView({ data, tz }) {
   const [threadFilter, setThreadFilter] = useState('all');
   const [threadSearch, setThreadSearch] = useState('');
 
@@ -134,7 +135,11 @@ export function MessagesView({ data }) {
       header: 'Last active',
       width: 112,
       align: 'end',
-      renderCell: (t) => <Text type="code" size="xsm" color="secondary" hasTabularNumbers>{t.lastDate || '—'}</Text>,
+      renderCell: (t) => (
+        <Text type="code" size="xsm" color="secondary" hasTabularNumbers>
+          {(tz && Number.isFinite(t.lastUtcMs) ? formatDateInTz(t.lastUtcMs, tz) : t.lastDate) || '—'}
+        </Text>
+      ),
     },
   ];
 

@@ -105,6 +105,22 @@ export function OverviewView({
         />
       ) : null}
 
+      {data.meta.warnings?.length ? (
+        <Banner
+          status="warning"
+          title="Import notes"
+          description={data.meta.warnings.join(' ')}
+        />
+      ) : null}
+
+      {data.meta.failedFiles?.length ? (
+        <Banner
+          status="warning"
+          title={`${fmt(data.meta.failedFiles.length)} archive file(s) could not be read`}
+          description="Some counts may be incomplete. Open Data & privacy notes for the exact file list."
+        />
+      ) : null}
+
       {!data.meta.isSample &&
       data.meta.ownerConfidence !== 'high' &&
       data.meta.ownerCandidates?.length > 1 &&
@@ -265,9 +281,15 @@ export function OverviewView({
             {wt && wtRange ? (
               <VStack gap={4}>
                 <VStack gap={1}>
-                  <span className="editorial-figure">~{fmt(wtRange.lowYrHrs)}–{fmt(wtRange.highYrHrs)} hrs/yr</span>
+                  <span className="editorial-figure">
+                    {wtRange.canForecast
+                      ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)} hrs/yr`
+                      : `~${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)} hrs`}
+                  </span>
                   <Text type="supporting" color="secondary" hasTabularNumbers>
-                    ~{wtRange.lowYrDays}–{wtRange.highYrDays} full days · ~{fmt(estReelsYearly)} reels/yr (~{fmt(reelsPerDay)}/day)
+                    {wtRange.canForecast
+                      ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} full days · ~${fmt(estReelsYearly)} reels/yr (~${fmt(reelsPerDay)}/day)`
+                      : `${fmt(reelsCount)} reels across ${wt.elapsedDays}d (need 3+ days to forecast/yr)`}
                   </Text>
                 </VStack>
                 <Divider />

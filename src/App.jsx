@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppShell } from '@astryxdesign/core/AppShell';
 import { Avatar } from '@astryxdesign/core/Avatar';
+import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Layout } from '@astryxdesign/core/Layout';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Selector } from '@astryxdesign/core/Selector';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
+import { Spinner } from '@astryxdesign/core/Spinner';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { Theme } from '@astryxdesign/core/theme';
@@ -32,12 +35,13 @@ import { cleanText, downloadBlob, NAV_ITEMS } from './utils/format.js';
 import { Glyph } from './components/Icons.jsx';
 import { LandingScreen } from './components/LandingScreen.jsx';
 import { NotesModal, RecapModal, ShareModal, StoryModal } from './components/AppModals.jsx';
-import { OverviewView } from './components/views/OverviewView.jsx';
-import { MessagesView } from './components/views/MessagesView.jsx';
-import { ReelsView } from './components/views/ReelsView.jsx';
-import { CreatorsView } from './components/views/CreatorsView.jsx';
-import { AudienceView } from './components/views/AudienceView.jsx';
-import { AccountView } from './components/views/AccountView.jsx';
+
+const OverviewView = lazy(() => import('./components/views/OverviewView.jsx').then((m) => ({ default: m.OverviewView })));
+const MessagesView = lazy(() => import('./components/views/MessagesView.jsx').then((m) => ({ default: m.MessagesView })));
+const ReelsView = lazy(() => import('./components/views/ReelsView.jsx').then((m) => ({ default: m.ReelsView })));
+const CreatorsView = lazy(() => import('./components/views/CreatorsView.jsx').then((m) => ({ default: m.CreatorsView })));
+const AudienceView = lazy(() => import('./components/views/AudienceView.jsx').then((m) => ({ default: m.AudienceView })));
+const AccountView = lazy(() => import('./components/views/AccountView.jsx').then((m) => ({ default: m.AccountView })));
 
 const browserTz = getBrowserTimezone();
 
@@ -87,12 +91,24 @@ export default function App() {
 
   const workerRef = useRef(null);
   const lastUploadRef = useRef(null);
+  const jobIdRef = useRef(0);
+  const activeJobIdRef = useRef(0);
   const mediaReqCounterRef = useRef(0);
   const mediaWaitersRef = useRef(new Map());
   const mediaUrlsRef = useRef(new Map());
   const profilePhotoUrlRef = useRef(null);
   const tzRef = useRef(tz);
   tzRef.current = tz;
+
+  const disposeWorker = useCallback(() => {
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+    for (const resolve of mediaWaitersRef.current.values()) resolve(null);
+    mediaWaitersRef.current.clear();
+    setWorkerActive(false);
+  }, []);
 
   const revokeAllMedia = useCallback(() => {
     if (profilePhotoUrlRef.current) {
@@ -115,17 +131,29 @@ export default function App() {
   useEffect(() => {
     refreshRemembered();
     return () => {
-      if (workerRef.current) {
-        workerRef.current.terminate();
-        workerRef.current = null;
-      }
+      disposeWorker();
       revokeAllMedia();
     };
-  }, [refreshRemembered, revokeAllMedia]);
+  }, [disposeWorker, refreshRemembered, revokeAllMedia]);
 
   useEffect(() => {
     document.body.classList.toggle('privacy-mode', privacyMode);
   }, [privacyMode]);
+
+  useEffect(() => {
+    if (!data) {
+      document.title = 'Wrappify-Insta — Private Instagram Wrapped';
+      return;
+    }
+    const year = data.meta.detectedYear || new Date().getFullYear();
+    if (privacyMode) {
+      document.title = `Wrappify-Insta — Hidden ${year}`;
+    } else if (data.meta.isSample) {
+      document.title = `Wrappify-Insta — Sample ${year}`;
+    } else {
+      document.title = `Wrappify-Insta — @${data.meta.handle}`;
+    }
+  }, [data, privacyMode]);
 
   const loadDatasetIntoApp = useCallback((dataset, isRemembered = false) => {
     applyTimezoneProjection(dataset, tzRef.current);
@@ -137,11 +165,6 @@ export default function App() {
     setIsNotesOpen(false);
     setIsShareOpen(false);
     setActiveStoryIdx(null);
-
-    const year = dataset.meta.detectedYear || new Date().getFullYear();
-    document.title = dataset.meta.isSample
-      ? `Wrappify-Insta — Sample ${year}`
-      : `Wrappify-Insta — @${dataset.meta.handle}`;
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
@@ -150,6 +173,17 @@ export default function App() {
     const w = new Worker(new URL('./worker/parseWorker.js', import.meta.url), { type: 'module' });
     w.onmessage = (event) => {
       const msg = event.data || {};
+      if (msg.type === 'media') {
+        const resolve = mediaWaitersRef.current.get(msg.requestId);
+        if (resolve) {
+          mediaWaitersRef.current.delete(msg.requestId);
+          resolve(msg.blob || null);
+        }
+        return;
+      }
+      // Drop stale progress/done/error messages from cancelled or superseded jobs.
+      if (msg.jobId !== undefined && msg.jobId !== activeJobIdRef.current) return;
+
       if (msg.type === 'progress') {
         setProgress(computeProgress(msg.stage, msg.detail, msg.current, msg.total));
       } else if (msg.type === 'done') {
@@ -167,27 +201,25 @@ export default function App() {
         setUploadError(msg.message || 'Failed to parse archive.');
       } else if (msg.type === 'cancelled') {
         setProgress(null);
-      } else if (msg.type === 'media') {
-        const resolve = mediaWaitersRef.current.get(msg.requestId);
-        if (resolve) {
-          mediaWaitersRef.current.delete(msg.requestId);
-          resolve(msg.blob || null);
-        }
       }
     };
     w.onerror = (err) => {
+      disposeWorker();
+      activeJobIdRef.current = 0;
       setProgress(null);
-      setUploadError(err.message || 'Background parser encountered an unexpected error.');
+      setUploadError(err.message || 'Background parser encountered an unexpected error. Please try again.');
     };
     workerRef.current = w;
     return w;
-  }, [loadDatasetIntoApp, revokeAllMedia]);
+  }, [disposeWorker, loadDatasetIntoApp, revokeAllMedia]);
 
   const startParse = useCallback(
     (mode, files, overrideOwnerName = null) => {
       setUploadError('');
       if (!files || !files.length) return;
       const fileList = [...files];
+      const jobId = ++jobIdRef.current;
+      activeJobIdRef.current = jobId;
       const totalMb = fileList.reduce((s, f) => s + (f.size || 0), 0) / (1024 * 1024);
       setProgress(
         mode === 'zip' && totalMb > 600
@@ -197,6 +229,7 @@ export default function App() {
       lastUploadRef.current = { mode, files: fileList };
       ensureWorker().postMessage({
         type: 'parse',
+        jobId,
         mode,
         files: fileList,
         defaultTz: tzRef.current,
@@ -207,9 +240,11 @@ export default function App() {
   );
 
   const handleCancelParse = useCallback(() => {
-    workerRef.current?.postMessage({ type: 'cancel' });
+    activeJobIdRef.current = 0;
+    // Terminate worker so in-flight folder reads cannot overwrite a subsequent import.
+    disposeWorker();
     setProgress(null);
-  }, []);
+  }, [disposeWorker]);
 
   const handleTrySample = useCallback(() => {
     setUploadError('');
@@ -267,12 +302,18 @@ export default function App() {
 
   const handleToggleRemember = useCallback(async () => {
     if (!data || data.meta.isSample) return;
-    if (remembered) {
-      await clearRememberedDataset();
-      setRemembered(false);
-    } else {
-      await saveRememberedDataset(data);
-      setRemembered(true);
+    setUploadError('');
+    try {
+      if (remembered) {
+        const ok = await clearRememberedDataset();
+        if (!ok) throw new Error('Could not remove saved summary from browser storage.');
+        setRemembered(false);
+      } else {
+        await saveRememberedDataset(data);
+        setRemembered(true);
+      }
+    } catch (err) {
+      setUploadError(err?.message || 'Could not save summary in browser storage (storage may be full or disabled).');
     }
     refreshRemembered();
   }, [data, remembered, refreshRemembered]);
@@ -300,9 +341,26 @@ export default function App() {
 
   const handleExportJson = useCallback(() => {
     if (!data) return;
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    let payload = data;
+    if (privacyMode) {
+      const copy = structuredClone(data);
+      if (copy.meta) {
+        copy.meta.handle = 'hidden';
+        copy.meta.displayName = 'Hidden user';
+        copy.meta.ownerCandidates = [];
+      }
+      if (Array.isArray(copy.messages?.threads)) {
+        copy.messages.threads = copy.messages.threads.map((t, i) => ({
+          ...t,
+          id: `thread_${i + 1}`,
+          name: t.isGroup ? `Group chat #${i + 1}` : `Chat #${i + 1}`,
+        }));
+      }
+      payload = copy;
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     downloadBlob(blob, `wrappify-insta-summary-${data.meta.detectedYear || 'export'}.json`);
-  }, [data]);
+  }, [data, privacyMode]);
 
   const tzOptions = useMemo(() => buildTzOptions(browserTz), []);
   const tzLabel = useMemo(() => getShortTzLabel(tz), [tz]);
@@ -326,7 +384,7 @@ export default function App() {
       header={
         <SideNavHeading
           heading="Wrappify-Insta"
-          subheading={`@${data.meta.handle}`}
+          subheading={privacyMode ? 'Hidden account' : `@${data.meta.handle}`}
           icon={<span className="brand-mark" aria-hidden="true" />}
         />
       }
@@ -464,35 +522,72 @@ export default function App() {
           onError={setUploadError}
         />
       ) : (
-        <AppShell sideNav={sideNav} height="fill" variant="surface">
-          <Layout contentWidth={1280} padding={6} height="auto" key={datasetVersion}>
-            {view === 'overview' && (
-              <OverviewView
-                data={data}
-                tz={tz}
-                tzLabel={tzLabel}
-                hasLastUpload={Boolean(lastUploadRef.current)}
-                onPlayRecap={() => setIsRecapOpen(true)}
-                onNewUpload={() => resetAllData(false)}
-                onPickOwner={(name) => {
-                  if (lastUploadRef.current) {
-                    startParse(lastUploadRef.current.mode, lastUploadRef.current.files, name);
+        <AppShell sideNav={sideNav} height="fill" variant="surface" contentPadding={4}>
+          <Layout contentWidth={1280} padding={2} height="auto" key={datasetVersion}>
+            <VStack gap={4}>
+              {progress ? (
+                <Banner
+                  status="info"
+                  title={progress.label}
+                  description={
+                    <VStack gap={2}>
+                      <ProgressBar value={progress.pct} max={100} size="sm" variant="accent" />
+                      <Text type="code" size="xsm" color="secondary">{progress.detail}</Text>
+                    </VStack>
                   }
-                }}
-              />
-            )}
-            {view === 'messages' && <MessagesView data={data} />}
-            {view === 'reels' && <ReelsView data={data} tzLabel={tzLabel} />}
-            {view === 'creators' && <CreatorsView data={data} />}
-            {view === 'audience' && (
-              <AudienceView
-                data={data}
-                workerActive={workerActive}
-                mediaUrls={mediaUrls}
-                onOpenStory={(idx) => setActiveStoryIdx(idx)}
-              />
-            )}
-            {view === 'account' && <AccountView data={data} tzLabel={tzLabel} />}
+                  endContent={
+                    <Button label="Cancel" variant="ghost" size="sm" onClick={handleCancelParse} />
+                  }
+                />
+              ) : null}
+              {uploadError ? (
+                <Banner
+                  status="error"
+                  title="Action could not be completed"
+                  description={uploadError}
+                  endContent={
+                    <Button label="Dismiss" variant="ghost" size="sm" onClick={() => setUploadError('')} />
+                  }
+                />
+              ) : null}
+              <Suspense
+                fallback={
+                  <HStack gap={2} hAlign="center" paddingBlock={8}>
+                    <Spinner size="sm" />
+                    <Text type="supporting" color="secondary">Loading view…</Text>
+                  </HStack>
+                }
+              >
+                {view === 'overview' && (
+                  <OverviewView
+                    data={data}
+                    tz={tz}
+                    tzLabel={tzLabel}
+                    hasLastUpload={Boolean(lastUploadRef.current)}
+                    onPlayRecap={() => setIsRecapOpen(true)}
+                    onNewUpload={() => resetAllData(false)}
+                    onPickOwner={(name) => {
+                      if (lastUploadRef.current) {
+                        startParse(lastUploadRef.current.mode, lastUploadRef.current.files, name);
+                      }
+                    }}
+                  />
+                )}
+                {view === 'messages' && <MessagesView data={data} tz={tz} />}
+                {view === 'reels' && <ReelsView data={data} tzLabel={tzLabel} />}
+                {view === 'creators' && <CreatorsView data={data} />}
+                {view === 'audience' && (
+                  <AudienceView
+                    data={data}
+                    tz={tz}
+                    workerActive={workerActive}
+                    mediaUrls={mediaUrls}
+                    onOpenStory={(idx) => setActiveStoryIdx(idx)}
+                  />
+                )}
+                {view === 'account' && <AccountView data={data} tzLabel={tzLabel} />}
+              </Suspense>
+            </VStack>
           </Layout>
 
           <RecapModal

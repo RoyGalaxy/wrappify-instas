@@ -3,6 +3,8 @@
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
 const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+// Conservative phone match: requires leading + or separator grouping and 10–15 digits to avoid redacting counts/IDs.
+const PHONE_RE = /(?<!\w)(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)[\s.-]?\d{3,4}[\s.-]?\d{3,4}|\d{3,4}[\s.-]\d{3,4}[\s.-]\d{3,4}|\+\d{1,3}[\s.-]\d{6,12}|\+\d{10,15})(?!\w)/g;
 
 export function safeInstagramUrl(raw) {
   if (!raw || typeof raw !== 'string') return '';
@@ -76,26 +78,33 @@ export function fixMetaMojibake(str) {
 export function redactPiiStrings(obj) {
   let redactedEmails = 0;
   let redactedIps = 0;
+  let redactedPhones = 0;
   const walk = (val) => {
     if (typeof val === 'string') {
       let out = val;
-      if (EMAIL_RE.test(out)) {
-        out = out.replace(EMAIL_RE, () => {
-          redactedEmails++;
-          return '[redacted-email]';
-        });
-      }
-      if (IPV4_RE.test(out)) {
-        // Avoid touching normal version-like strings that aren't valid IPv4 octets.
-        out = out.replace(IPV4_RE, (m) => {
-          const parts = m.split('.').map(Number);
-          if (parts.every((p) => p >= 0 && p <= 255)) {
-            redactedIps++;
-            return '[redacted-ip]';
-          }
-          return m;
-        });
-      }
+      out = out.replace(EMAIL_RE, () => {
+        redactedEmails++;
+        return '[redacted-email]';
+      });
+      // Avoid touching normal version-like strings that aren't valid IPv4 octets.
+      out = out.replace(IPV4_RE, (m) => {
+        const parts = m.split('.').map(Number);
+        if (parts.every((p) => p >= 0 && p <= 255)) {
+          redactedIps++;
+          return '[redacted-ip]';
+        }
+        return m;
+      });
+      out = out.replace(PHONE_RE, (m) => {
+        const digits = m.replace(/\D/g, '');
+        // Skip ISO dates like 2026-12-26 or strings outside realistic phone lengths
+        if (/^\d{4}-\d{2}-\d{2}$/.test(m.trim())) return m;
+        if (digits.length >= 10 && digits.length <= 15) {
+          redactedPhones++;
+          return '[redacted-phone]';
+        }
+        return m;
+      });
       return out;
     }
     if (Array.isArray(val)) return val.map(walk);
@@ -107,7 +116,7 @@ export function redactPiiStrings(obj) {
     return val;
   };
   walk(obj);
-  return { redactedEmails, redactedIps };
+  return { redactedEmails, redactedIps, redactedPhones };
 }
 
 export const SENSITIVE_SKIPPED_PATTERNS = [

@@ -17,6 +17,7 @@ import { Text } from '@astryxdesign/core/Text';
 import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Glyph } from './Icons.jsx';
+import { PrivacyPolicyModal } from './AppModals.jsx';
 
 const ACCOUNTS_CENTER_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
 
@@ -99,6 +100,7 @@ export function LandingScreen({
   const zipRef = useRef(null);
   const folderRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [mode, setMode] = useState('guide'); // 'guide' | 'upload'
   const [activeStep, setActiveStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState(() => new Set());
@@ -169,8 +171,8 @@ export function LandingScreen({
           </Heading>
           <Text type="large" color="secondary">
             Follow the quick 5-step guide to grab your Meta export <Code>.zip</Code>, or jump straight
-            to upload if you already have it. Everything parses inside your browser — zero uploads,
-            zero accounts, zero servers.
+            to upload if you already have it. Everything parses inside your browser — no archive
+            uploads and no accounts. Anonymous page visits are counted with Vercel Web Analytics.
           </Text>
         </VStack>
 
@@ -535,8 +537,12 @@ export function LandingScreen({
                 role="button"
                 tabIndex={0}
                 aria-label="Drop Instagram export ZIP file"
-                onClick={() => zipRef.current?.click()}
+                onClick={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  zipRef.current?.click();
+                }}
                 onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     zipRef.current?.click();
@@ -610,7 +616,7 @@ export function LandingScreen({
                 <HStack gap={1.5} vAlign="center">
                   <Icon icon={Glyph.lock} size="xsm" color="disabled" />
                   <Text type="supporting" color="disabled">
-                    Parsed locally — zero outbound uploads
+                    Archive parsed locally in your browser
                   </Text>
                 </HStack>
               </HStack>
@@ -650,11 +656,11 @@ export function LandingScreen({
             <VStack gap={2}>
               <HStack gap={2} vAlign="center">
                 <Icon icon={Glyph.lock} size="sm" color="accent" />
-                <Text weight="medium">Never leaves your device</Text>
+                <Text weight="medium">Stays on your device</Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                Enforced by a strict CSP (<Code>connect-src &apos;self&apos;</Code>). Check DevTools
-                Network to confirm zero outbound uploads.
+                <Code>connect-src &apos;self&apos;</Code> blocks third-party uploads. Your archive
+                is parsed locally; Vercel Web Analytics counts anonymous page views only.
               </Text>
             </VStack>
           </Card>
@@ -665,8 +671,8 @@ export function LandingScreen({
                 <Text weight="medium">PII stripped automatically</Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                Emails, phone numbers, IPs, cookies, device IDs, GPS coords, contacts, and DM text
-                bodies are never extracted.
+                DM text bodies, cookies, device IDs, GPS coords, and contacts are skipped.
+                Emails, IPs, and phone-like strings are redacted on a best-effort basis.
               </Text>
             </VStack>
           </Card>
@@ -712,11 +718,20 @@ export function LandingScreen({
           <Text type="supporting" color="disabled">
             Wrappify-Insta · Inbox messages only (<Code>messages/inbox/</Code>)
           </Text>
-          <Text type="supporting" color="disabled">
-            Built for privacy-first local analysis
-          </Text>
+          <HStack gap={2} vAlign="center">
+            <Button
+              label="Privacy policy"
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsPrivacyOpen(true)}
+            />
+            <Text type="supporting" color="disabled">
+              Built for privacy-first local analysis
+            </Text>
+          </HStack>
         </HStack>
       </VStack>
+      <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
     </Layout>
   );
 }

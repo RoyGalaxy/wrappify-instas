@@ -5,12 +5,14 @@
 import { BlobReader, BlobWriter, TextWriter, ZipReader, configure } from '@zip.js/zip.js';
 import { createBrowserFileListVfs, createVfs } from '../parser/vfs.js';
 import { parseArchive } from '../parser/index.js';
+import { extractHandleFromFilename } from '../parser/shared.js';
 
 // We're already inside a Web Worker, so keep zip.js inflation in this worker (no nested workers).
 configure({ useWebWorkers: false });
 
 let activeReaders = [];
 let activeVfs = null;
+let activeJobId = 0;
 let cancelled = false;
 
 async function closeReaders() {
@@ -29,13 +31,13 @@ function mimeForPath(p) {
   return 'image/jpeg';
 }
 
-function postProgress(stage, detail, current = 0, total = 0) {
-  if (!cancelled) {
-    self.postMessage({ type: 'progress', stage, detail, current, total });
+function postProgress(jobId, stage, detail, current = 0, total = 0) {
+  if (!cancelled && jobId === activeJobId) {
+    self.postMessage({ type: 'progress', jobId, stage, detail, current, total });
   }
 }
 
-async function openZipFiles(files) {
+async function openZipFiles(files, jobId) {
   await closeReaders();
   const entries = [];
   let totalBytes = 0;
@@ -44,6 +46,7 @@ async function openZipFiles(files) {
     const file = files[i];
     totalBytes += file.size || 0;
     postProgress(
+      jobId,
       'indexing',
       files.length > 1
         ? `Reading ZIP index (${i + 1} / ${files.length}): ${file.name}`
@@ -71,13 +74,13 @@ async function openZipFiles(files) {
     totalEntries: entries.length,
     sourceLabel: files.length === 1 ? files[0].name : `${files[0].name} (+${files.length - 1} more)`,
     readText: async (e) => {
-      if (cancelled) throw Object.assign(new Error('Cancelled'), { code: 'CANCELLED' });
+      if (cancelled || jobId !== activeJobId) throw Object.assign(new Error('Cancelled'), { code: 'CANCELLED' });
       try {
         return await e.zipEntry.getData(new TextWriter('utf-8'));
       } catch (err) {
         if (/encrypted|password/i.test(String(err?.message || ''))) {
           throw Object.assign(
-            new Error('This ZIP archive is password-protected. Please extract it first or drop the unzipped folder instead.'),
+            new Error('This ZIP archive is password-protected. Please extract it first, then click "Select unzipped folder".'),
             { code: 'ENCRYPTED_ZIP' }
           );
         }
@@ -85,7 +88,7 @@ async function openZipFiles(files) {
       }
     },
     readBlob: async (e) => {
-      if (cancelled) throw Object.assign(new Error('Cancelled'), { code: 'CANCELLED' });
+      if (cancelled || jobId !== activeJobId) throw Object.assign(new Error('Cancelled'), { code: 'CANCELLED' });
       return e.zipEntry.getData(new BlobWriter(mimeForPath(e.normPath)));
     },
   });
@@ -96,13 +99,15 @@ self.onmessage = async (event) => {
 
   if (msg.type === 'cancel') {
     cancelled = true;
+    activeJobId++;
     await closeReaders();
-    self.postMessage({ type: 'cancelled' });
+    self.postMessage({ type: 'cancelled', jobId: msg.jobId });
     return;
   }
 
   if (msg.type === 'reset') {
     cancelled = true;
+    activeJobId++;
     activeVfs = null;
     await closeReaders();
     self.postMessage({ type: 'reset_done' });
@@ -126,6 +131,8 @@ self.onmessage = async (event) => {
 
   if (msg.type === 'parse') {
     cancelled = false;
+    const jobId = msg.jobId || (activeJobId + 1);
+    activeJobId = jobId;
     const { mode, files, defaultTz, overrideOwnerName } = msg;
     try {
       if (!files || !files.length) {
@@ -133,21 +140,31 @@ self.onmessage = async (event) => {
       }
 
       if (mode === 'folder') {
-        postProgress('indexing', `Scanning ${files.length} files in folder…`, 0, 1);
+        postProgress(jobId, 'indexing', `Scanning ${files.length} files in folder…`, 0, 1);
         activeVfs = createBrowserFileListVfs(files, 'Uploaded folder');
       } else {
-        activeVfs = await openZipFiles(files);
+        activeVfs = await openZipFiles(files, jobId);
       }
 
-      if (cancelled) return;
+      if (cancelled || jobId !== activeJobId) return;
 
       const dataset = await parseArchive(activeVfs, {
         defaultTz,
         overrideOwnerName: overrideOwnerName || null,
-        onProgress: ({ stage, detail, current, total }) => postProgress(stage, detail, current, total),
+        onProgress: ({ stage, detail, current, total }) => postProgress(jobId, stage, detail, current, total),
       });
 
-      if (cancelled) return;
+      if (cancelled || jobId !== activeJobId) return;
+
+      if (files.length > 1 && mode !== 'folder') {
+        const distinctHandles = new Set(files.map((f) => extractHandleFromFilename(f.name)).filter(Boolean));
+        if (distinctHandles.size > 1) {
+          dataset.meta.warnings = [
+            ...(dataset.meta.warnings || []),
+            `Uploaded ZIPs appear to belong to different accounts (${[...distinctHandles].map((h) => `@${h}`).join(', ')}). Results were merged into one dashboard.`,
+          ];
+        }
+      }
 
       // Also extract ONLY the owner's profile photo upfront if present (small JPG)
       let profilePhotoBlob = null;
@@ -159,14 +176,17 @@ self.onmessage = async (event) => {
         }
       }
 
+      if (cancelled || jobId !== activeJobId) return;
+
       self.postMessage({
         type: 'done',
+        jobId,
         dataset,
         profilePhotoBlob,
       });
     } catch (err) {
-      if (cancelled || err?.code === 'CANCELLED') {
-        self.postMessage({ type: 'cancelled' });
+      if (cancelled || jobId !== activeJobId || err?.code === 'CANCELLED') {
+        self.postMessage({ type: 'cancelled', jobId });
         return;
       }
       const message = /invalid.*zip|end of central directory|corrupt/i.test(String(err?.message || ''))
@@ -174,6 +194,7 @@ self.onmessage = async (event) => {
         : (err?.message || 'Failed to parse archive.');
       self.postMessage({
         type: 'error',
+        jobId,
         code: err?.code || 'PARSE_ERROR',
         message,
       });

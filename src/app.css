@@ -21,11 +21,6 @@
   body.privacy-mode .pii-mask {
     filter: blur(5px);
     user-select: none;
-    transition: filter var(--duration-fast) var(--ease-standard);
-  }
-
-  body.privacy-mode .pii-mask:hover {
-    filter: blur(2px);
   }
 
   /* Editorial serif figure */

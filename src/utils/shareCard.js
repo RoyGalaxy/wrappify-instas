@@ -146,7 +146,15 @@ export async function generateShareCardBlob(dataset, opts = {}) {
     { label: 'DIRECT MESSAGES', value: fmt(m.totalMessages), sub: `${fmt(m.totalSent)} sent · ${fmt(m.totalReceived)} recv` },
     { label: 'REELS & POSTS SHARED', value: fmt(m.totalSharedLinks), sub: `${topSharedPct}% of all messages` },
     { label: 'LIKES & SAVES', value: fmt(e.liked.count + e.saved.count), sub: `${fmt(e.liked.count)} liked · ${fmt(e.saved.count)} saved` },
-    { label: 'REELS TIME (EST.)', value: wtRange ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h` : '—', sub: wtRange ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} days/yr · 30–60s/reel` : 'Not in export' },
+    {
+      label: 'REELS TIME (EST.)',
+      value: wtRange
+        ? (wtRange.canForecast ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h` : `~${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)}h`)
+        : '—',
+      sub: wtRange
+        ? (wtRange.canForecast ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} days/yr · 30–60s/reel` : `${wt.elapsedDays}d log · 30–60s/reel`)
+        : 'Not in export',
+    },
     { label: `PEAK DM HOUR (${tzLabel})`, value: m.totalMessages > 0 ? `${DAYS[peakDm.day]} ${fmtHour(peakDm.hour)}` : '—', sub: m.totalMessages > 0 ? `${fmt(peakDm.count)} msgs in slot` : 'No DM timestamps' },
     { label: 'ADVERTISERS MATCHED', value: fmt(dataset.account.adsAndTracking.advertisersCount), sub: `${fmt(dataset.account.adsAndTracking.categories.length)} interest categories` },
   ];

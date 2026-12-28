@@ -7,21 +7,24 @@ export function getWatchTimeRange(wt, itemCount, lowSec = 30, highSec = 60) {
   const days = Math.max(0.05, wt.elapsedDays);
   const lowHrs = +((count * lowSec) / 3600).toFixed(1);
   const highHrs = +((count * highSec) / 3600).toFixed(1);
-  const lowHrsPerDay = +(lowHrs / days).toFixed(2);
-  const highHrsPerDay = +(highHrs / days).toFixed(2);
-  const lowYrHrs = Math.round(lowHrsPerDay * 365);
-  const highYrHrs = Math.round(highHrsPerDay * 365);
+  // Need at least 3 days of watch history before projecting an annual pace.
+  const canForecast = wt.elapsedDays >= 3;
+  const lowHrsPerDay = canForecast ? +(lowHrs / days).toFixed(2) : null;
+  const highHrsPerDay = canForecast ? +(highHrs / days).toFixed(2) : null;
+  const lowYrHrs = canForecast ? Math.round(lowHrsPerDay * 365) : null;
+  const highYrHrs = canForecast ? Math.round(highHrsPerDay * 365) : null;
   return {
     lowSec,
     highSec,
     lowHrs,
     highHrs,
+    canForecast,
     lowHrsPerDay,
     highHrsPerDay,
     lowYrHrs,
     highYrHrs,
-    lowYrDays: +(lowYrHrs / 24).toFixed(1),
-    highYrDays: +(highYrHrs / 24).toFixed(1),
+    lowYrDays: canForecast ? +(lowYrHrs / 24).toFixed(1) : null,
+    highYrDays: canForecast ? +(highYrHrs / 24).toFixed(1) : null,
   };
 }
 
@@ -211,13 +214,19 @@ export function buildSlides(data, { tzLabel, privacyMode }) {
     slides.push({
       icon: 'reels',
       eyebrow: `Reels watch time · estimated (${wtRange.lowSec}–${wtRange.highSec}s/reel)`,
-      figure: `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h`,
-      headline: `Roughly ${wtRange.lowYrDays}–${wtRange.highYrDays} full days a year (est.)`,
+      figure: wtRange.canForecast
+        ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)}h`
+        : `~${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)}h`,
+      headline: wtRange.canForecast
+        ? `Roughly ${wtRange.lowYrDays}–${wtRange.highYrDays} full days a year (est.)`
+        : `Across ${wt.elapsedDays} days of exported watch history`,
       body: `Based on ${fmt(reelsCount)} reels across ${wt.elapsedDays} days at ${wtRange.lowSec}–${wtRange.highSec}s/reel. Longest binge: ${fmt(wt.longestSessionMin)} minutes straight.`,
       metrics: [
         { val: `${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)}h`, lbl: `Est. range (${data.windows.reelsViewed})` },
         { val: `${wt.sessionHours}h`, lbl: 'Session span' },
-        { val: `~${estReelsYearly >= 1000 ? `${Math.round(estReelsYearly / 1000)}k` : fmt(estReelsYearly)}`, lbl: 'Projected reels / yr' },
+        wtRange.canForecast
+          ? { val: `~${estReelsYearly >= 1000 ? `${Math.round(estReelsYearly / 1000)}k` : fmt(estReelsYearly)}`, lbl: 'Projected reels / yr' }
+          : { val: fmt(reelsCount), lbl: 'Reels logged' },
       ],
     });
   }
