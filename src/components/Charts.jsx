@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Link } from '@astryxdesign/core/Link';
 import { Text } from '@astryxdesign/core/Text';
@@ -9,6 +10,7 @@ import { DAYS, fmt, fmtHour, fmtHourLong, peakOf, safeHref } from '../utils/form
 
 export function LineChart({ series, labels, area = true, ariaLabel = 'Trend chart' }) {
   const [hover, setHover] = useState(null);
+  const isMobile = useMediaQuery('(max-width: 639px)');
 
   if (!labels.length) {
     return (
@@ -20,12 +22,13 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
     );
   }
 
-  const w = 740;
-  const h = 264;
-  const padL = 48;
-  const padR = 24;
+  const w = isMobile ? 420 : 740;
+  const h = isMobile ? 230 : 264;
+  const padL = isMobile ? 48 : 64;
+  const padR = isMobile ? 14 : 28;
   const padT = 16;
-  const padB = 30;
+  const padB = isMobile ? 30 : 34;
+  const labelFontSize = isMobile ? 12 : 14;
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
   const maxVal = Math.max(1, ...series.flatMap((s) => s.values));
@@ -33,7 +36,7 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
   const niceMax = Math.max(1, Math.ceil(maxVal / pow) * pow);
   const xAt = (i) => (labels.length <= 1 ? padL + innerW / 2 : padL + (i / (labels.length - 1)) * innerW);
   const yAt = (v) => padT + innerH - (v / niceMax) * innerH;
-  const step = Math.max(1, Math.ceil(labels.length / 8));
+  const step = Math.max(1, Math.ceil(labels.length / (isMobile ? 4 : 8)));
 
   return (
     <VStack gap={2}>
@@ -48,14 +51,14 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
                 y1={y}
                 x2={w - padR}
                 y2={y}
-                stroke="rgba(237,237,237,0.06)"
+                stroke="var(--color-border)"
                 strokeWidth="1"
               />
               <text
-                x={padL - 10}
+                x={padL - 8}
                 y={y + 4}
-                fill="var(--color-text-disabled)"
-                fontSize="10.5"
+                fill="var(--color-text-secondary)"
+                fontSize={labelFontSize}
                 fontFamily="var(--font-family-code)"
                 textAnchor="end"
               >
@@ -72,9 +75,9 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
             <text
               key={`${lbl}-${i}`}
               x={xAt(i)}
-              y={h - 8}
-              fill="var(--color-text-disabled)"
-              fontSize="10.5"
+              y={h - 6}
+              fill="var(--color-text-secondary)"
+              fontSize={labelFontSize}
               fontFamily="var(--font-family-code)"
               textAnchor={anchor}
             >
@@ -101,24 +104,36 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
 
           return (
             <g key={s.name}>
-              {dArea ? <path d={dArea} fill={s.color} fillOpacity="0.11" /> : null}
+              {dArea ? <path d={dArea} fill={s.color} fillOpacity="0.07" /> : null}
               <path d={dLine} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" />
-              {pts.map(([x, y], i) => (
-                <circle
-                  key={`${s.name}-${i}`}
-                  className="chart-dot"
-                  cx={x}
-                  cy={y}
-                  r="3.2"
-                  fill="var(--color-background-card)"
-                  stroke={s.color}
-                  strokeWidth="1.6"
-                  onMouseEnter={() => setHover(`${labels[i]} · ${s.name}: ${fmt(s.values[i])}`)}
-                  onMouseLeave={() => setHover(null)}
-                >
-                  <title>{`${labels[i]} · ${s.name}: ${fmt(s.values[i])}`}</title>
-                </circle>
-              ))}
+              {pts.map(([x, y], i) => {
+                const tip = `${labels[i]} · ${s.name}: ${fmt(s.values[i])}`;
+                return (
+                  <g key={`${s.name}-${i}`}>
+                    <circle
+                      className="chart-dot"
+                      cx={x}
+                      cy={y}
+                      r={isMobile ? 4 : 3}
+                      fill="var(--color-background-card)"
+                      stroke={s.color}
+                      strokeWidth="1.5"
+                    />
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={isMobile ? 14 : 8}
+                      fill="transparent"
+                      style={{ cursor: 'pointer' }}
+                      onMouseEnter={() => setHover(tip)}
+                      onMouseLeave={() => setHover(null)}
+                      onClick={() => setHover(tip)}
+                    >
+                      <title>{tip}</title>
+                    </circle>
+                  </g>
+                );
+              })}
             </g>
           );
         })}
@@ -135,16 +150,17 @@ export function LineChart({ series, labels, area = true, ariaLabel = 'Trend char
               ))
             : <Text type="supporting" color="secondary">{series[0]?.name}</Text>}
         </HStack>
-        <Text type="supporting" color={hover ? 'primary' : 'disabled'} hasTabularNumbers>
-          {hover || 'Hover any data point for exact count'}
+        <Text type="supporting" color={hover ? 'primary' : 'secondary'} hasTabularNumbers>
+          {hover || (isMobile ? 'Tap any point for exact count' : 'Hover any point for exact count')}
         </Text>
       </HStack>
     </VStack>
   );
 }
 
-export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Bar chart' }) {
+export function BarChart({ items, color = 'var(--series-1)', ariaLabel = 'Bar chart', valueSuffix = '' }) {
   const [hover, setHover] = useState(null);
+  const isMobile = useMediaQuery('(max-width: 639px)');
 
   if (!items.length) {
     return (
@@ -156,18 +172,19 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
     );
   }
 
-  const w = 740;
-  const h = 212;
-  const padL = 44;
-  const padR = 20;
-  const padT = 12;
-  const padB = 28;
+  const w = isMobile ? 420 : 740;
+  const h = isMobile ? 210 : 220;
+  const padL = isMobile ? 48 : 64;
+  const padR = isMobile ? 14 : 28;
+  const padT = 14;
+  const padB = isMobile ? 30 : 34;
+  const labelFontSize = isMobile ? 12 : 14;
   const innerW = w - padL - padR;
   const innerH = h - padT - padB;
   const maxVal = Math.max(1, ...items.map((i) => i.value));
   const barSlot = innerW / Math.max(1, items.length);
-  const barW = Math.max(4, barSlot * 0.64);
-  const step = Math.max(1, Math.ceil(items.length / 8));
+  const barW = Math.max(6, Math.min(84, barSlot * 0.62));
+  const step = Math.max(1, Math.ceil(items.length / (isMobile ? 4 : 8)));
 
   return (
     <VStack gap={2}>
@@ -177,16 +194,16 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
           const y = padT + innerH - (val / maxVal) * innerH;
           return (
             <g key={i}>
-              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="rgba(237,237,237,0.06)" />
+              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke="var(--color-border)" />
               <text
                 x={padL - 8}
                 y={y + 4}
-                fill="var(--color-text-disabled)"
-                fontSize="10.5"
+                fill="var(--color-text-secondary)"
+                fontSize={labelFontSize}
                 fontFamily="var(--font-family-code)"
                 textAnchor="end"
               >
-                {fmt(val)}
+                {fmt(val)}{valueSuffix}
               </text>
             </g>
           );
@@ -197,6 +214,7 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
           const x = padL + idx * barSlot + (barSlot - barW) / 2;
           const y = padT + innerH - bh;
           const isPeak = it.value === maxVal;
+          const tip = `${it.label}: ${fmt(it.value)}${valueSuffix}`;
           return (
             <g key={`${it.label}-${idx}`}>
               <rect
@@ -206,18 +224,19 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
                 width={barW}
                 height={bh}
                 rx="3"
-                fill={isPeak ? color : 'var(--color-track)'}
-                onMouseEnter={() => setHover(`${it.label}: ${fmt(it.value)}`)}
+                fill={isPeak ? color : 'var(--series-3)'}
+                onMouseEnter={() => setHover(tip)}
                 onMouseLeave={() => setHover(null)}
+                onClick={() => setHover(tip)}
               >
-                <title>{`${it.label}: ${fmt(it.value)}`}</title>
+                <title>{tip}</title>
               </rect>
               {(idx % step === 0 || idx === items.length - 1) && (
                 <text
                   x={x + barW / 2}
-                  y={h - 8}
-                  fill="var(--color-text-disabled)"
-                  fontSize="10"
+                  y={h - 6}
+                  fill="var(--color-text-secondary)"
+                  fontSize={labelFontSize}
                   fontFamily="var(--font-family-code)"
                   textAnchor="middle"
                 >
@@ -230,8 +249,8 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
       </svg>
 
       <HStack hAlign="end">
-        <Text type="supporting" color={hover ? 'primary' : 'disabled'} hasTabularNumbers>
-          {hover || 'Hover any bar for exact count'}
+        <Text type="supporting" color={hover ? 'primary' : 'secondary'} hasTabularNumbers>
+          {hover || (isMobile ? 'Tap any bar for exact count' : 'Hover any bar for exact count')}
         </Text>
       </HStack>
     </VStack>
@@ -240,10 +259,10 @@ export function BarChart({ items, color = 'var(--color-accent)', ariaLabel = 'Ba
 
 const HEAT_STOPS = [
   'var(--color-background-muted)',
-  'rgba(232, 114, 90, 0.22)',
-  'rgba(232, 114, 90, 0.44)',
-  'rgba(232, 114, 90, 0.70)',
-  'var(--color-accent)',
+  'color-mix(in srgb, var(--series-1) 18%, transparent)',
+  'color-mix(in srgb, var(--series-1) 38%, transparent)',
+  'color-mix(in srgb, var(--series-1) 62%, transparent)',
+  'var(--series-1)',
 ];
 
 function colorForHeat(v, maxVal) {
@@ -291,11 +310,12 @@ export function Heatmap({ matrix, unitLabel, tzLabel }) {
                 return (
                   <span
                     key={`${d}-${h}`}
-                    className="hm-cell"
+                    className={hover === tip ? 'hm-cell active' : 'hm-cell'}
                     style={{ background: colorForHeat(val, maxVal) }}
                     title={tip}
                     onMouseEnter={() => setHover(tip)}
                     onMouseLeave={() => setHover(null)}
+                    onClick={() => setHover(tip)}
                   />
                 );
               })}
@@ -309,11 +329,11 @@ export function Heatmap({ matrix, unitLabel, tzLabel }) {
           {hover || `Peak: ${DAYS[peak.day]} ${fmtHourLong(peak.hour)} ${tzLabel} (${fmt(peak.count)} ${unitLabel})`}
         </Text>
         <HStack gap={1} vAlign="center">
-          <Text type="supporting" color="disabled">Less</Text>
+          <Text type="supporting" color="secondary">Less</Text>
           {HEAT_STOPS.map((c, i) => (
             <span key={i} className="hm-swatch" style={{ background: c }} />
           ))}
-          <Text type="supporting" color="disabled">More</Text>
+          <Text type="supporting" color="secondary">More</Text>
         </HStack>
       </HStack>
     </VStack>
@@ -370,33 +390,16 @@ export function SplitBar({ pct, compact = false, title }) {
   );
 }
 
-export function StatCard({ label, value, note, tag, accent = false, subtle = false }) {
+export function MetricFigure({ label, value, note }) {
   return (
-    <Card padding={4} variant={subtle ? 'muted' : 'default'}>
-      <VStack gap={2}>
-        <HStack hAlign="between" vAlign="center" gap={2}>
-          <Text type="supporting" color="secondary">{label}</Text>
-          {tag ? (
-            <Text type="code" size="3xs" color={accent ? 'accent' : 'disabled'}>
-              {tag}
-            </Text>
-          ) : null}
-        </HStack>
-        <Text
-          type="code"
-          weight="semibold"
-          hasTabularNumbers
-          color={accent ? 'accent' : 'primary'}
-          size="2xl"
-        >
-          {value}
-        </Text>
-        {note ? (
-          <HStack gap={1.5} vAlign="center">
-            <Text type="supporting" color="disabled">{note}</Text>
-          </HStack>
-        ) : null}
-      </VStack>
-    </Card>
+    <VStack gap={1}>
+      <Text type="supporting" color="secondary">{label}</Text>
+      <Text type="code" size="2xl" weight="semibold" hasTabularNumbers color="primary">
+        {value}
+      </Text>
+      {note ? (
+        <Text type="supporting" color="secondary">{note}</Text>
+      ) : null}
+    </VStack>
   );
 }

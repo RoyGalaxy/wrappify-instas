@@ -1,128 +1,196 @@
 import React from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { ClickableCard } from '@astryxdesign/core/ClickableCard';
-import { Divider } from '@astryxdesign/core/Divider';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
-import { HStack } from '@astryxdesign/core/HStack';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
+import { List, ListItem } from '@astryxdesign/core/List';
+import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { cleanText, fmt } from '../../utils/format.js';
 import { formatDateInTz } from '../../parser/time.js';
-import { RankList, SplitBar, StatCard } from '../Charts.jsx';
+import { BarChart, MetricFigure } from '../Charts.jsx';
 
 export function AudienceView({ data, tz, workerActive, mediaUrls, onOpenStory }) {
+  const isMobile = useMediaQuery('(max-width: 639px)');
   const a = data.audience;
   const r = a.reach;
   const inter = a.interactions;
+  const topStory = [...a.stories].sort((x, y) => (y.reached || 0) - (x.reached || 0))[0] || null;
+  const ageItems = (a.ageAll || []).map((c) => ({ label: cleanText(c.label), value: Number(c.value) || 0 }));
+
+  const memorableParts = [];
+  if (a.hasInsights && r.nonFollowersPct > 0) {
+    memorableParts.push(`${r.nonFollowersPct}% of accounts you reached don't follow you yet.`);
+  }
+  if (topStory && topStory.reached > 0) {
+    const exitPct = Math.round((Number(topStory.exited || 0) / topStory.reached) * 100);
+    memorableParts.push(
+      `Best story ("${cleanText(topStory.caption, 'Untitled')}") reached ${fmt(topStory.reached)} with ${exitPct}% exiting.`
+    );
+  }
+  const memorableNote = memorableParts.join(' ');
 
   return (
-    <VStack gap={5}>
-      <HStack hAlign="between" vAlign="end" wrap="wrap" gap={4}>
-        <VStack gap={1}>
-          <Heading level={1}>Audience &amp; stories</Heading>
-          <Text color="secondary">
-            {a.hasInsights ? `${a.dateRange} insights snapshot` : 'Story archive'}
-            {a.stories.length ? ` joined with ${fmt(a.stories.length)} exported stories` : ''}
+    <VStack gap={isMobile ? 4 : 6}>
+      {/* Hero: Total followers (or Stories count if personal export) */}
+      <Card padding={6} className="hero-card">
+        <VStack gap={3}>
+          <Text type="code" color="secondary">
+            Audience &amp; stories · {a.hasInsights ? `${a.dateRange || '90d'} insights` : 'Personal export'}
+            {a.stories.length ? ` · ${fmt(a.stories.length)} stories` : ''}
           </Text>
+          {a.hasInsights ? (
+            <>
+              <span className="editorial-figure-lg">{fmt(a.followersTotal)}</span>
+              <Text color="secondary">
+                total followers · {a.followersDelta || `${fmt(a.follows90d)} follows / ${fmt(a.unfollows90d)} unfollows`}
+              </Text>
+            </>
+          ) : (
+            <>
+              <span className="editorial-figure-lg">{fmt(a.stories.length)}</span>
+              <Text color="secondary">
+                exported stories. Meta only includes audience insights for Creator or Business accounts.
+              </Text>
+            </>
+          )}
+          {memorableNote ? (
+            <Text type="code" color="secondary">
+              {memorableNote}
+            </Text>
+          ) : null}
         </VStack>
-        <HStack gap={2} wrap="wrap">
-          {a.hasInsights ? <Token label={`${a.dateRange || '90d'} insights`} size="sm" color="gray" /> : null}
-          <Token label={`${fmt(a.stories.length)} stories`} size="sm" color="gray" />
-        </HStack>
-      </HStack>
+      </Card>
 
       {a.hasInsights ? (
-        <VStack gap={4}>
-          <Grid columns={{ minWidth: 210, max: 4 }} gap={3}>
-            <StatCard
-              label="Total followers"
-              value={fmt(a.followersTotal)}
-              note={a.followersDelta || `${a.follows90d} follows / ${a.unfollows90d} unfollows`}
-              tag={a.dateRange || '90d'}
-            />
-            <StatCard
-              label="Accounts reached"
-              value={fmt(r.accountsReached)}
-              note={r.delta || '—'}
-              tag={a.dateRange || '90d'}
-            />
-            <StatCard
-              label="Impressions"
-              value={fmt(r.impressions)}
-              note={r.impressionsDelta || '—'}
-              tag={a.dateRange || '90d'}
-            />
-            <StatCard
-              label="Profile visits"
-              value={fmt(r.profileVisits)}
-              note={`${fmt(inter.total)} interactions (${fmt(inter.stories)} story, ${fmt(inter.reels)} reels)`}
-              tag={a.dateRange || '90d'}
-            />
-          </Grid>
+        <>
+          {/* Real numbers strip */}
+          <Card padding={6}>
+            <Grid columns={{ minWidth: isMobile ? 132 : 180, max: 4 }} gap={isMobile ? 4 : 6}>
+              <MetricFigure
+                label="Accounts reached"
+                value={fmt(r.accountsReached)}
+                note={r.delta || a.dateRange || '—'}
+              />
+              <MetricFigure
+                label="Impressions"
+                value={fmt(r.impressions)}
+                note={r.impressionsDelta || a.dateRange || '—'}
+              />
+              <MetricFigure
+                label="Profile visits"
+                value={fmt(r.profileVisits)}
+                note={r.profileVisitsDelta || a.dateRange || '—'}
+              />
+              <MetricFigure
+                label="Interactions"
+                value={fmt(inter.total)}
+                note={`${fmt(inter.stories)} story · ${fmt(inter.reels)} reels · ${fmt(inter.posts)} posts`}
+              />
+            </Grid>
+          </Card>
 
-          <Grid columns={{ minWidth: 300, max: 2 }} gap={4}>
-            <Card padding={5}>
+          {/* Single chart on Audience (Age distribution) */}
+          {ageItems.length ? (
+            <Card padding={6}>
               <VStack gap={4}>
-                <VStack gap={0.5}>
-                  <Heading level={2}>Top cities &amp; countries</Heading>
-                  <Text type="supporting" color="secondary">Share of followers in insights snapshot</Text>
+                <VStack gap={1}>
+                  <Heading level={2}>Age distribution</Heading>
+                  <Text type="supporting" color="secondary">
+                    Share of followers by age group in insights snapshot
+                  </Text>
                 </VStack>
-                <RankList items={a.cities.map((c) => ({ label: cleanText(c.label), count: c.value, valText: `${c.value}%` }))} />
-                <Divider />
-                <RankList muted items={a.countries.map((c) => ({ label: cleanText(c.label), count: c.value, valText: `${c.value}%` }))} />
+                <BarChart items={ageItems} color="var(--series-1)" valueSuffix="%" ariaLabel="Follower age distribution" />
+              </VStack>
+            </Card>
+          ) : null}
+
+          {/* Real content & numbers: Cities, Countries, Gender & Reach */}
+          <Grid columns={{ minWidth: isMobile ? 220 : 280, max: 2 }} gap={isMobile ? 4 : 6}>
+            <Card padding={6}>
+              <VStack gap={4}>
+                <Heading level={2}>Where followers live</Heading>
+                <List hasDividers density="compact" edge="flush">
+                  {a.cities.map((c) => (
+                    <ListItem
+                      key={`city-${c.label}`}
+                      label={cleanText(c.label)}
+                      description="City"
+                      endContent={
+                        <Text type="code" color="secondary" hasTabularNumbers>
+                          {c.value}%
+                        </Text>
+                      }
+                    />
+                  ))}
+                  {a.countries.map((c) => (
+                    <ListItem
+                      key={`country-${c.label}`}
+                      label={cleanText(c.label)}
+                      description="Country"
+                      endContent={
+                        <Text type="code" color="secondary" hasTabularNumbers>
+                          {c.value}%
+                        </Text>
+                      }
+                    />
+                  ))}
+                </List>
               </VStack>
             </Card>
 
-            <Card padding={5}>
+            <Card padding={6}>
               <VStack gap={4}>
-                <VStack gap={0.5}>
-                  <Heading level={2}>Age &amp; gender breakdown</Heading>
-                  <Text type="supporting" color="secondary">All genders combined plus total split</Text>
-                </VStack>
-                <RankList muted items={a.ageAll.map((c) => ({ label: cleanText(c.label), count: c.value, valText: `${c.value}%` }))} />
-                {a.menPct || a.womenPct ? (
-                  <VStack gap={2}>
-                    <Divider />
-                    <HStack hAlign="between" vAlign="center">
-                      <Text type="supporting">Men {a.menPct}% · Women {a.womenPct}%</Text>
-                      <Text type="code" size="xsm" color="secondary">Reach: {r.followersPct}% followers</Text>
-                    </HStack>
-                    <SplitBar pct={a.menPct} />
-                  </VStack>
-                ) : null}
+                <Heading level={2}>Split &amp; churn</Heading>
+                <MetadataList label={isMobile ? { position: 'top' } : undefined}>
+                  {a.menPct || a.womenPct ? (
+                    <MetadataListItem label="Gender split">
+                      <Text type="code" hasTabularNumbers>
+                        Men {a.menPct}% · Women {a.womenPct}%
+                      </Text>
+                    </MetadataListItem>
+                  ) : null}
+                  <MetadataListItem label="Reach source">
+                    <Text type="code" hasTabularNumbers>
+                      {r.followersPct}% followers · {r.nonFollowersPct}% non-followers
+                    </Text>
+                  </MetadataListItem>
+                  <MetadataListItem label="90-day follows">
+                    <Text type="code" hasTabularNumbers>{fmt(a.follows90d)}</Text>
+                  </MetadataListItem>
+                  <MetadataListItem label="90-day unfollows">
+                    <Text type="code" hasTabularNumbers>{fmt(a.unfollows90d)}</Text>
+                  </MetadataListItem>
+                  <MetadataListItem label="Accounts engaged">
+                    <Text type="code" hasTabularNumbers>{fmt(inter.accountsEngaged)}</Text>
+                  </MetadataListItem>
+                  <MetadataListItem label="Story replies">
+                    <Text type="code" hasTabularNumbers>{fmt(inter.storyReplies)}</Text>
+                  </MetadataListItem>
+                </MetadataList>
               </VStack>
             </Card>
           </Grid>
-        </VStack>
-      ) : (
-        <Card padding={6}>
-          <EmptyState
-            title="No audience insights in this export"
-            description="Meta only includes past_instagram_insights/ for Creator or Business accounts (not standard personal profiles)."
-            isCompact
-          />
-        </Card>
-      )}
+        </>
+      ) : null}
 
-      <Card padding={5}>
+      {/* Exported stories — discrete clickable gallery items */}
+      <Card padding={6}>
         <VStack gap={4}>
-          <VStack gap={0.5}>
-            <HStack gap={2} vAlign="center">
-              <Heading level={2}>Your exported stories</Heading>
-              <Token label={`${fmt(a.stories.length)} items`} size="sm" color="gray" />
-            </HStack>
+          <VStack gap={1}>
+            <Heading level={2}>Your exported stories</Heading>
             <Text type="supporting" color="secondary">
               {workerActive
                 ? 'Videos extract on demand straight from your local ZIP (never uploaded)'
-                : 'Upload the ZIP again to preview local video clips'}
+                : 'Load the original ZIP in this session to preview local video clips'}
             </Text>
           </VStack>
 
           {a.stories.length ? (
-            <Grid columns={{ minWidth: 200, max: 4 }} gap={3}>
+            <Grid columns={{ minWidth: isMobile ? 136 : 210, max: 4 }} gap={isMobile ? 3 : 4}>
               {a.stories.slice(0, 40).map((s, idx) => {
                 const path = data.mediaPaths?.storyMediaPaths?.[s.file];
                 const cachedUrl = path ? mediaUrls.get(path) : null;
@@ -131,6 +199,7 @@ export function AudienceView({ data, tz, workerActive, mediaUrls, onOpenStory })
                   <ClickableCard
                     key={`${s.file || s.date}-${idx}`}
                     padding={3}
+                    variant="muted"
                     onClick={() => onOpenStory(idx)}
                   >
                     <VStack gap={2.5}>
@@ -142,31 +211,20 @@ export function AudienceView({ data, tz, workerActive, mediaUrls, onOpenStory })
                             <video src={cachedUrl} muted preload="metadata" playsInline />
                           )
                         ) : (
-                          <Text type="supporting" color="disabled" justify="center">
-                            {canPlay ? 'Click to preview clip' : 'Media unavailable'}
+                          <Text type="supporting" color="secondary" justify="center">
+                            {canPlay ? 'Preview clip' : 'Media unavailable'}
                           </Text>
                         )}
                       </section>
                       <VStack gap={0.5}>
-                        <Text type="code" size="3xs" color="disabled">
+                        <Text type="code" color="secondary">
                           {(tz && Number.isFinite(s.dateUtcMs) ? formatDateInTz(s.dateUtcMs, tz) : s.date) || '—'}
                         </Text>
                         <Text type="supporting" maxLines={2}>{cleanText(s.caption, 'Untitled story')}</Text>
                       </VStack>
-                      <Grid columns={3} gap={1}>
-                        <VStack gap={0}>
-                          <Text type="code" size="xsm" weight="semibold" hasTabularNumbers>{fmt(s.reached)}</Text>
-                          <Text type="supporting" color="disabled">Reach</Text>
-                        </VStack>
-                        <VStack gap={0}>
-                          <Text type="code" size="xsm" weight="semibold" hasTabularNumbers>{fmt(s.impressions)}</Text>
-                          <Text type="supporting" color="disabled">Views</Text>
-                        </VStack>
-                        <VStack gap={0}>
-                          <Text type="code" size="xsm" weight="semibold" hasTabularNumbers>{fmt(s.replies)}</Text>
-                          <Text type="supporting" color="disabled">Replies</Text>
-                        </VStack>
-                      </Grid>
+                      <Text type="code" color="secondary" hasTabularNumbers>
+                        {fmt(s.reached)} reach · {fmt(s.impressions)} views · {fmt(s.replies)} replies
+                      </Text>
                     </VStack>
                   </ClickableCard>
                 );

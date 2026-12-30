@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Code } from '@astryxdesign/core/Code';
@@ -8,6 +8,7 @@ import { DropdownMenu } from '@astryxdesign/core/DropdownMenu';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
 import { Icon } from '@astryxdesign/core/Icon';
 import { Kbd } from '@astryxdesign/core/Kbd';
@@ -21,7 +22,7 @@ import { VStack } from '@astryxdesign/core/VStack';
 import { generateShareCardBlob, generateSlideStoryBlob } from '../utils/shareCard.js';
 import { buildSlides, downloadBlob, fmt } from '../utils/format.js';
 import { Glyph, ICON_PATHS } from './Icons.jsx';
-import { RankList, SplitBar } from './Charts.jsx';
+import { MetricFigure, RankList, SplitBar } from './Charts.jsx';
 
 async function shareOrDownload(blob, filename, onFeedback) {
   const file = new File([blob], filename, { type: 'image/png' });
@@ -48,6 +49,8 @@ export function RecapModal({
   const [slideIdx, setSlideIdx] = useState(0);
   const [statusMsg, setStatusMsg] = useState('');
   const [isExporting, setIsExporting] = useState(false);
+  const isMobile = useMediaQuery('(max-width: 639px)');
+  const touchStartXRef = useRef(null);
 
   const slides = useMemo(
     () => (data ? buildSlides(data, { tzLabel, privacyMode }) : []),
@@ -104,15 +107,28 @@ export function RecapModal({
     }
   };
 
+  const handleTouchStart = (e) => {
+    touchStartXRef.current = e.touches?.[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e) => {
+    if (touchStartXRef.current === null) return;
+    const endX = e.changedTouches?.[0]?.clientX ?? null;
+    const delta = endX !== null ? endX - touchStartXRef.current : 0;
+    touchStartXRef.current = null;
+    if (delta < -48 && idx < slides.length - 1) setSlideIdx((i) => i + 1);
+    else if (delta > 48 && idx > 0) setSlideIdx((i) => i - 1);
+  };
+
   return (
     <Dialog
       isOpen={isOpen}
       onOpenChange={(open) => { if (!open) onClose(); }}
       variant="fullscreen"
       purpose="info"
-      padding={6}
+      padding={isMobile ? 4 : 6}
     >
-      <VStack gap={6} height="100%" vAlign="between" maxWidth={860} style={{ margin: '0 auto', width: '100%' }}>
+      <VStack gap={isMobile ? 4 : 6} height="100%" vAlign="between" maxWidth={860} style={{ margin: '0 auto', width: '100%' }}>
         {/* Top chrome */}
         <VStack gap={3}>
           <HStack hAlign="between" vAlign="center" gap={3}>
@@ -142,12 +158,13 @@ export function RecapModal({
         </VStack>
 
         {/* Center slide card */}
-        <Card padding={8}>
-          <VStack gap={5}>
+        <section onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+          <Card padding={isMobile ? 4 : 8} className="hero-card">
+            <VStack gap={isMobile ? 4 : 5}>
             <HStack hAlign="between" vAlign="start" gap={4}>
               <Text type="code" size="xsm" color="secondary">{s.eyebrow}</Text>
               <span className="slide-icon-box" aria-hidden="true">
-                <Icon icon={SlideIcon} size="md" color="accent" />
+                <Icon icon={SlideIcon} size="md" color="primary" />
               </span>
             </HStack>
 
@@ -168,81 +185,138 @@ export function RecapModal({
 
             <Divider />
 
-            <Grid columns={{ minWidth: 140, max: 3 }} gap={4}>
+            <Grid columns={{ minWidth: isMobile ? 110 : 140, max: 3 }} gap={isMobile ? 3 : 4}>
               {s.metrics.map((m, i) => (
                 <VStack key={i} gap={0.5}>
                   <Text type="code" size="lg" weight="semibold" hasTabularNumbers>
                     {m.val}
                   </Text>
-                  <Text type="supporting" color="disabled">{m.lbl}</Text>
+                  <Text type="supporting" color="secondary">{m.lbl}</Text>
                 </VStack>
               ))}
             </Grid>
           </VStack>
         </Card>
+        </section>
 
         {/* Footer controls */}
-        <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
-          <Button
-            label="Previous"
-            variant="secondary"
-            isDisabled={idx === 0}
-            onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-          />
-
-          <HStack gap={2} wrap="wrap" vAlign="center">
-            <DropdownMenu
-              placement="above"
-              button={{
-                label: isExporting ? 'Rendering…' : 'Download',
-                variant: 'ghost',
-                size: 'sm',
-                icon: <Icon icon={Glyph.download} size="sm" />,
-                isDisabled: isExporting,
-              }}
-              items={[
-                {
-                  id: 'png',
-                  label: 'Story slide PNG (9:16)',
-                  onClick: () => exportSlide('download'),
-                },
-                {
-                  id: 'json',
-                  label: 'Summary JSON',
-                  onClick: onExportJson,
-                },
-              ]}
-            />
-            <Button
-              label={statusMsg || 'Share to story'}
-              variant="ghost"
-              size="sm"
-              isDisabled={isExporting}
-              icon={<Icon icon={Glyph.share} size="sm" />}
-              onClick={() => exportSlide('share')}
-            />
-            <HStack gap={1} vAlign="center">
-              <Kbd keys="ArrowLeft" />
-              <Kbd keys="ArrowRight" />
-              <Kbd keys="Escape" />
+        {isMobile ? (
+          <VStack gap={2.5}>
+            <HStack gap={2} hAlign="between" vAlign="center">
+              <Button
+                label="Previous"
+                variant="secondary"
+                width="100%"
+                isDisabled={idx === 0}
+                onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
+              />
+              <Button
+                label={idx === slides.length - 1 ? 'Done' : 'Next'}
+                variant="primary"
+                width="100%"
+                onClick={() => {
+                  if (idx === slides.length - 1) onClose();
+                  else setSlideIdx((i) => i + 1);
+                }}
+              />
             </HStack>
-          </HStack>
+            <HStack gap={2} hAlign="center" vAlign="center">
+              <DropdownMenu
+                placement="above"
+                button={{
+                  label: isExporting ? 'Rendering…' : 'Download',
+                  variant: 'ghost',
+                  size: 'sm',
+                  icon: <Icon icon={Glyph.download} size="sm" />,
+                  isDisabled: isExporting,
+                }}
+                items={[
+                  {
+                    id: 'png',
+                    label: 'Story slide PNG (9:16)',
+                    onClick: () => exportSlide('download'),
+                  },
+                  {
+                    id: 'json',
+                    label: 'Summary JSON',
+                    onClick: onExportJson,
+                  },
+                ]}
+              />
+              <Button
+                label={statusMsg || 'Share to story'}
+                variant="ghost"
+                size="sm"
+                isDisabled={isExporting}
+                icon={<Icon icon={Glyph.share} size="sm" />}
+                onClick={() => exportSlide('share')}
+              />
+            </HStack>
+          </VStack>
+        ) : (
+          <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
+            <Button
+              label="Previous"
+              variant="secondary"
+              isDisabled={idx === 0}
+              onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
+            />
 
-          <Button
-            label={idx === slides.length - 1 ? 'Done' : 'Next'}
-            variant="primary"
-            onClick={() => {
-              if (idx === slides.length - 1) onClose();
-              else setSlideIdx((i) => i + 1);
-            }}
-          />
-        </HStack>
+            <HStack gap={2} wrap="wrap" vAlign="center">
+              <DropdownMenu
+                placement="above"
+                button={{
+                  label: isExporting ? 'Rendering…' : 'Download',
+                  variant: 'ghost',
+                  size: 'sm',
+                  icon: <Icon icon={Glyph.download} size="sm" />,
+                  isDisabled: isExporting,
+                }}
+                items={[
+                  {
+                    id: 'png',
+                    label: 'Story slide PNG (9:16)',
+                    onClick: () => exportSlide('download'),
+                  },
+                  {
+                    id: 'json',
+                    label: 'Summary JSON',
+                    onClick: onExportJson,
+                  },
+                ]}
+              />
+              <Button
+                label={statusMsg || 'Share to story'}
+                variant="ghost"
+                size="sm"
+                isDisabled={isExporting}
+                icon={<Icon icon={Glyph.share} size="sm" />}
+                onClick={() => exportSlide('share')}
+              />
+              <HStack gap={1} vAlign="center" className="hide-on-mobile">
+                <Kbd keys="ArrowLeft" />
+                <Kbd keys="ArrowRight" />
+                <Kbd keys="Escape" />
+              </HStack>
+            </HStack>
+
+            <Button
+              label={idx === slides.length - 1 ? 'Done' : 'Next'}
+              variant="primary"
+              onClick={() => {
+                if (idx === slides.length - 1) onClose();
+                else setSlideIdx((i) => i + 1);
+              }}
+            />
+          </HStack>
+        )}
       </VStack>
     </Dialog>
   );
 }
 
 export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
+  const isMobile = useMediaQuery('(max-width: 639px)');
   if (!data) return null;
   const sec = data.meta.sections || {};
   const present = Object.entries(sec).filter(([, v]) => v).map(([k]) => k);
@@ -254,7 +328,7 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
       onOpenChange={(open) => { if (!open) onClose(); }}
       width={620}
       maxHeight="92dvh"
-      padding={5}
+      padding={isMobile ? 4 : 5}
     >
       <VStack gap={4}>
         <DialogHeader
@@ -273,7 +347,7 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
 
           <Divider />
 
-          <MetadataList>
+          <MetadataList label={isMobile ? { position: 'top' } : undefined}>
             <MetadataListItem label="Messages (inbox)">
               <Text type="code" size="xsm" hasTabularNumbers>
                 {fmt(data.messages.totalMessages)} msgs · {fmt(data.messages.totalThreads)} threads ({data.windows.messages})
@@ -298,21 +372,19 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
 
           <Divider />
 
-          <VStack gap={2}>
+          <VStack gap={1.5}>
             <Text weight="medium">Sections found ({present.length})</Text>
-            <HStack gap={1.5} wrap="wrap">
-              {present.length
-                ? present.map((k) => <Token key={k} label={k} size="sm" color="green" />)
-                : <Text type="supporting" color="disabled">None</Text>}
-            </HStack>
+            <Text type="supporting" color="secondary">
+              {present.length ? present.join(' · ') : 'None'}
+            </Text>
           </VStack>
 
           {missing.length ? (
-            <VStack gap={2}>
+            <VStack gap={1.5}>
               <Text weight="medium">Not included ({missing.length})</Text>
-              <HStack gap={1.5} wrap="wrap">
-                {missing.map((k) => <Token key={k} label={k} size="sm" color="gray" />)}
-              </HStack>
+              <Text type="supporting" color="secondary">
+                {missing.join(' · ')}
+              </Text>
             </VStack>
           ) : null}
 
@@ -333,10 +405,10 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
           {data.meta.failedFiles?.length ? (
             <>
               <Divider />
-              <VStack gap={2}>
+              <VStack gap={1.5}>
                 <Text weight="medium">Unreadable files ({data.meta.failedFiles.length})</Text>
                 <HStack gap={1.5} wrap="wrap">
-                  {data.meta.failedFiles.map((f) => <Token key={f} label={f} size="sm" color="orange" />)}
+                  {data.meta.failedFiles.map((f) => <Token key={f} label={f} size="sm" color="gray" />)}
                 </HStack>
               </VStack>
             </>
@@ -353,7 +425,7 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
               <Code>{fmt(data.meta.redactedIps || 0)}</Code> IP(s), and{' '}
               <Code>{fmt(data.meta.redactedPhones || 0)}</Code> phone-like string(s).
             </Text>
-            <Text type="supporting" color="disabled">
+            <Text type="supporting" color="secondary">
               This site uses Vercel Web Analytics for anonymous page-view counts only. No Instagram archive data leaves your device.
             </Text>
           </VStack>
@@ -364,13 +436,14 @@ export function NotesModal({ isOpen, onClose, data, tz, tzLabel }) {
 }
 
 export function PrivacyPolicyModal({ isOpen, onClose }) {
+  const isMobile = useMediaQuery('(max-width: 639px)');
   return (
     <Dialog
       isOpen={isOpen}
       onOpenChange={(open) => { if (!open) onClose(); }}
       width={620}
       maxHeight="92dvh"
-      padding={5}
+      padding={isMobile ? 4 : 5}
     >
       <VStack gap={4}>
         <DialogHeader
@@ -436,6 +509,7 @@ export function StoryModal({
   onRequestMedia,
 }) {
   const [loading, setLoading] = useState(false);
+  const isMobile = useMediaQuery('(max-width: 639px)');
   const path = story ? storyMediaPaths?.[story.file] : null;
   const url = path ? mediaUrls.get(path) : null;
 
@@ -456,7 +530,7 @@ export function StoryModal({
       isOpen={isOpen}
       onOpenChange={(open) => { if (!open) onClose(); }}
       width={560}
-      padding={5}
+      padding={isMobile ? 4 : 5}
     >
       <VStack gap={4}>
         <DialogHeader
@@ -482,43 +556,14 @@ export function StoryModal({
           />
         )}
         <Text>{story.caption}</Text>
-        <Grid columns={3} gap={2}>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Reached</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.reached)}</Text>
-            </VStack>
-          </Card>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Impressions</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.impressions)}</Text>
-            </VStack>
-          </Card>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Replies</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.replies)}</Text>
-            </VStack>
-          </Card>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Forward</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.forward)}</Text>
-            </VStack>
-          </Card>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Exited</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.exited)}</Text>
-            </VStack>
-          </Card>
-          <Card padding={3} variant="muted">
-            <VStack gap={0.5}>
-              <Text type="supporting" color="disabled">Next story</Text>
-              <Text type="code" weight="semibold" hasTabularNumbers>{fmt(story.nextStory)}</Text>
-            </VStack>
-          </Card>
+        <Divider />
+        <Grid columns={{ minWidth: 92, max: 3 }} gap={isMobile ? 3 : 4}>
+          <MetricFigure label="Reached" value={fmt(story.reached)} />
+          <MetricFigure label="Impressions" value={fmt(story.impressions)} />
+          <MetricFigure label="Replies" value={fmt(story.replies)} />
+          <MetricFigure label="Forward" value={fmt(story.forward)} />
+          <MetricFigure label="Exited" value={fmt(story.exited)} />
+          <MetricFigure label="Next story" value={fmt(story.nextStory)} />
         </Grid>
       </VStack>
     </Dialog>
@@ -531,6 +576,7 @@ export function ShareModal({ isOpen, onClose, data, tzLabel, privacyMode, onExpo
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isRendering, setIsRendering] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const isMobile = useMediaQuery('(max-width: 639px)');
 
   useEffect(() => {
     if (isOpen) setHideIdentity(privacyMode);
@@ -580,7 +626,7 @@ export function ShareModal({ isOpen, onClose, data, tzLabel, privacyMode, onExpo
       onOpenChange={(open) => { if (!open) onClose(); }}
       width={620}
       maxHeight="92dvh"
-      padding={5}
+      padding={isMobile ? 4 : 5}
     >
       <VStack gap={4}>
         <DialogHeader
@@ -590,15 +636,17 @@ export function ShareModal({ isOpen, onClose, data, tzLabel, privacyMode, onExpo
         />
 
         <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
-          <SegmentedControl
-            label="Card format"
-            size="sm"
-            value={format}
-            onChange={setFormat}
-          >
-            <SegmentedControlItem value="story" label="Story 9:16" />
-            <SegmentedControlItem value="feed" label="Feed 4:5" />
-          </SegmentedControl>
+          <section className="segmented-scroll">
+            <SegmentedControl
+              label="Card format"
+              size="sm"
+              value={format}
+              onChange={setFormat}
+            >
+              <SegmentedControlItem value="story" label="Story 9:16" />
+              <SegmentedControlItem value="feed" label="Feed 4:5" />
+            </SegmentedControl>
+          </section>
 
           <Switch
             label="Hide @handle"
@@ -608,22 +656,20 @@ export function ShareModal({ isOpen, onClose, data, tzLabel, privacyMode, onExpo
           />
         </HStack>
 
-        <Card padding={4} variant="muted">
-          <HStack hAlign="center" vAlign="center" minHeight={220}>
-            {isRendering || !previewUrl ? (
-              <HStack gap={2} vAlign="center">
-                <Spinner size="sm" />
-                <Text type="supporting" color="secondary">Rendering card…</Text>
-              </HStack>
-            ) : (
-              <img
-                className="share-preview-img"
-                src={previewUrl}
-                alt="Shareable Wrappify-Insta recap card preview"
-              />
-            )}
-          </HStack>
-        </Card>
+        <HStack hAlign="center" vAlign="center" minHeight={220} paddingBlock={2}>
+          {isRendering || !previewUrl ? (
+            <HStack gap={2} vAlign="center">
+              <Spinner size="sm" />
+              <Text type="supporting" color="secondary">Rendering card…</Text>
+            </HStack>
+          ) : (
+            <img
+              className="share-preview-img"
+              src={previewUrl}
+              alt="Shareable Wrappify-Insta recap card preview"
+            />
+          )}
+        </HStack>
 
         <HStack hAlign="end" gap={2} wrap="wrap">
           <DropdownMenu

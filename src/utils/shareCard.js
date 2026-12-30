@@ -71,10 +71,10 @@ export async function generateShareCardBlob(dataset, opts = {}) {
   ctx.fillStyle = '#0f0f10';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle top editorial grid sheen
+  // Subtle top editorial sheen
   const grad = ctx.createRadialGradient(W * 0.85, H * 0.12, 40, W * 0.85, H * 0.12, 680);
-  grad.addColorStop(0, 'rgba(232, 114, 90, 0.14)');
-  grad.addColorStop(1, 'rgba(232, 114, 90, 0)');
+  grad.addColorStop(0, 'rgba(237, 237, 236, 0.06)');
+  grad.addColorStop(1, 'rgba(237, 237, 236, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
@@ -97,7 +97,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
 
   // Brand lockup
   roundRect(ctx, innerX, cardY + 68, 22, 22, 6);
-  ctx.fillStyle = '#e8725a';
+  ctx.fillStyle = '#e8634c';
   ctx.fill();
   ctx.font = '500 28px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#ededed';
@@ -121,7 +121,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
   // Headline & handle
   const handleLine = hideIdentity ? 'Anonymous archive' : `@${dataset.meta.handle}`;
   ctx.font = '400 26px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#e8725a';
+  ctx.fillStyle = '#a2a2a8';
   ctx.fillText(handleLine, innerX, cardY + (format === 'story' ? 210 : 186));
 
   ctx.font = `400 ${format === 'story' ? 116 : 92}px "Instrument Serif", Georgia, serif`;
@@ -183,7 +183,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
     ctx.fillText(st.label, x + 28, y + (format === 'story' ? 52 : 42));
 
     ctx.font = `500 ${format === 'story' ? 58 : 44}px "DM Sans", system-ui, sans-serif`;
-    ctx.fillStyle = idx === 3 ? '#e8725a' : '#ededed';
+    ctx.fillStyle = '#ededec';
     ctx.fillText(st.value, x + 28, y + (format === 'story' ? 142 : 104), boxW - 56);
 
     ctx.font = '400 20px "DM Sans", system-ui, sans-serif';
@@ -205,7 +205,7 @@ export async function generateShareCardBlob(dataset, opts = {}) {
   ctx.fillText('100% private · parsed locally in browser', innerX, footY);
 
   ctx.font = '400 20px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#6ba3a8';
+  ctx.fillStyle = '#a2a2a8';
   const rTxt = `${fmt(dataset.messages.totalReactions)} reactions`;
   const rW = ctx.measureText(rTxt).width;
   ctx.fillText(rTxt, innerX + innerW - rW, footY);
@@ -251,13 +251,13 @@ export async function generateSlideStoryBlob(slide, opts = {}) {
   const barW = (W - barX * 2 - barGap * (total - 1)) / total;
   for (let i = 0; i < total; i++) {
     roundRect(ctx, barX + i * (barW + barGap), 116, barW, 6, 3);
-    ctx.fillStyle = i === index ? '#e8725a' : (i < index ? '#85858b' : '#232325');
+    ctx.fillStyle = i === index ? '#ededec' : (i < index ? '#787880' : '#26262a');
     ctx.fill();
   }
 
   // Brand lockup
   roundRect(ctx, 76, 168, 22, 22, 6);
-  ctx.fillStyle = '#e8725a';
+  ctx.fillStyle = '#e8634c';
   ctx.fill();
   ctx.font = '500 28px "DM Sans", system-ui, sans-serif';
   ctx.fillStyle = '#ededed';
@@ -300,7 +300,7 @@ export async function generateSlideStoryBlob(slide, opts = {}) {
     ctx.save();
     ctx.translate(ix + 22, iy + 22);
     ctx.scale(48 / 24, 48 / 24);
-    ctx.strokeStyle = '#e8725a';
+    ctx.strokeStyle = '#ededec';
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';

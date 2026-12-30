@@ -2,32 +2,28 @@ import React, { useState } from 'react';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
-import { Divider } from '@astryxdesign/core/Divider';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { HStack } from '@astryxdesign/core/HStack';
-import { Icon } from '@astryxdesign/core/Icon';
+import { List, ListItem } from '@astryxdesign/core/List';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
-import { DAYS, fmt, fmtHour, fmtHourLong, fmtMonth, getHeatmap, getWatchTimeRange, peakOf, reactionInfo } from '../../utils/format.js';
-import { Heatmap, LineChart, RankList, StatCard } from '../Charts.jsx';
-import { Glyph } from '../Icons.jsx';
+import { DAYS, fmt, fmtHour, fmtHourLong, fmtMonth, getWatchTimeRange, peakOf, reactionInfo } from '../../utils/format.js';
+import { LineChart, MetricFigure } from '../Charts.jsx';
 
 export function OverviewView({
   data,
   tz,
   tzLabel,
   hasLastUpload,
-  onPlayRecap,
   onNewUpload,
   onPickOwner,
 }) {
   const [overviewSeries, setOverviewSeries] = useState('messages');
-  const [heatmapSource, setHeatmapSource] = useState('dm');
+  const isMobile = useMediaQuery('(max-width: 639px)');
 
   const m = data.messages;
   const e = data.engagement;
@@ -40,37 +36,28 @@ export function OverviewView({
   const reelsCount = e.reelsViewed.types?.reel || e.reelsViewed.count || 0;
   const elapsedDays = wt?.elapsedDays || 30;
   const reelsPerDay = Math.round(reelsCount / Math.max(1, elapsedDays));
-  const estReelsYearly = Math.round((reelsCount / Math.max(1, elapsedDays)) * 365);
 
   const series =
     overviewSeries === 'messages'
-      ? [{ name: 'Messages', color: 'var(--color-accent)', values: ov.map((x) => x.messages) }]
+      ? [{ name: 'Messages', color: 'var(--series-1)', values: ov.map((x) => x.messages) }]
       : overviewSeries === 'split'
       ? [
           { name: 'Received', color: 'var(--series-2)', values: ov.map((x) => x.received) },
-          { name: 'Sent', color: 'var(--color-accent)', values: ov.map((x) => x.sent) },
+          { name: 'Sent', color: 'var(--series-1)', values: ov.map((x) => x.sent) },
         ]
       : [
-          { name: 'Saved', color: 'var(--color-accent)', values: ov.map((x) => x.saved) },
+          { name: 'Saved', color: 'var(--series-1)', values: ov.map((x) => x.saved) },
           { name: 'Liked', color: 'var(--series-2)', values: ov.map((x) => x.liked) },
-          { name: 'Story likes', color: 'var(--color-text-disabled)', values: ov.map((x) => x.storyLikes) },
+          { name: 'Story likes', color: 'var(--series-3)', values: ov.map((x) => x.storyLikes) },
         ];
 
-  const hmUnits = { dm: 'messages', reels: 'reels', likes: 'likes', logins: 'logins' }[heatmapSource];
-  const hmWin = {
-    dm: data.windows.messages,
-    reels: data.windows.reelsViewed,
-    likes: data.windows.liked,
-    logins: 'export',
-  }[heatmapSource];
-
   const overlapItems = [
-    { label: 'Viewed ∩ shared in DMs', count: data.overview.overlap.viewedAndShared },
-    { label: 'Viewed ∩ saved', count: data.overview.overlap.viewedAndSaved },
-    { label: 'Saved ∩ shared in DMs', count: data.overview.overlap.savedAndShared },
-    { label: 'Liked ∩ shared in DMs', count: data.overview.overlap.likedAndShared },
-    { label: 'Viewed ∩ liked', count: data.overview.overlap.viewedAndLiked },
-    { label: 'Liked ∩ saved', count: data.overview.overlap.likedAndSaved },
+    { label: 'Viewed & shared in DMs', count: data.overview.overlap.viewedAndShared },
+    { label: 'Viewed & saved', count: data.overview.overlap.viewedAndSaved },
+    { label: 'Saved & shared in DMs', count: data.overview.overlap.savedAndShared },
+    { label: 'Liked & shared in DMs', count: data.overview.overlap.likedAndShared },
+    { label: 'Viewed & liked', count: data.overview.overlap.viewedAndLiked },
+    { label: 'Liked & saved', count: data.overview.overlap.likedAndSaved },
   ];
 
   const totalActions =
@@ -91,14 +78,30 @@ export function OverviewView({
       : data.meta.detectedYear;
 
   const topReaction = m.topReactionEmojis[0] ? reactionInfo(m.topReactionEmojis[0].key) : null;
+  const pongScore = String(data.meta.emojiPongHighScore || '').trim();
+  const allFourCount = data.overview.overlap?.allFour || 0;
+
+  let memorableNote = '';
+  if (pongScore) {
+    memorableNote = `Hidden archive find: your DM Emoji Pong high score is ${pongScore}.`;
+    if (allFourCount > 0) {
+      memorableNote += ` And ${fmt(allFourCount)} post${allFourCount === 1 ? '' : 's'} hit the full loop — viewed, liked, saved, and DM'd.`;
+    }
+  } else if (allFourCount > 0) {
+    memorableNote = `${fmt(allFourCount)} post${allFourCount === 1 ? '' : 's'} hit the full loop — watched, liked, saved, and still sent in a DM.`;
+  } else if (m.totalMessages > 0) {
+    memorableNote = `Loudest hour: ${DAYS[peakDm.day]} at ${fmtHourLong(peakDm.hour)} ${tzLabel} (${fmt(peakDm.count)} messages in one slot).`;
+  } else {
+    memorableNote = `Parsed from ${fmt(data.meta.sourceFiles)} local archive files in ${tzLabel}.`;
+  }
 
   return (
-    <VStack gap={5}>
+    <VStack gap={isMobile ? 4 : 6}>
       {data.meta.isSample ? (
         <Banner
           status="info"
           title="Sample preview mode"
-          description="Showing synthetic demo data. Drop your own Instagram ZIP whenever you're ready."
+          description="Showing synthetic demo data. Upload your own Instagram ZIP whenever you're ready."
           endContent={
             <Button label="Upload my ZIP" variant="primary" size="sm" onClick={onNewUpload} />
           }
@@ -145,106 +148,63 @@ export function OverviewView({
         />
       ) : null}
 
-      {/* Page Header */}
-      <HStack hAlign="between" vAlign="end" wrap="wrap" gap={4}>
-        <VStack gap={1}>
-          <Heading level={1}>{data.meta.detectedYear} year in review</Heading>
+      {/* Hero: One unmistakable number */}
+      <Card padding={6} className="hero-card">
+        <VStack gap={3}>
+          <Text type="code" color="secondary">
+            {data.meta.detectedYear} year in review · <span className="pii-mask">@{data.meta.handle}</span> · {rangeLabel}
+          </Text>
+          <span className="editorial-figure-lg">{fmt(totalActions)}</span>
           <Text color="secondary">
-            Instagram activity for <span className="pii-mask">@{data.meta.handle}</span> · {rangeLabel}
+            recorded Instagram actions across messages, likes, saves, comments, and polls.
+          </Text>
+          <Text type="code" color="secondary">
+            {memorableNote}
           </Text>
         </VStack>
-        <HStack gap={2} wrap="wrap" vAlign="center">
-          <Token label={`${fmt(totalActions)} recorded actions`} size="sm" color="gray" />
-          <Token label={`Format: ${data.meta.format.toUpperCase()}`} size="sm" color="gray" />
-          <Token label={`TZ: ${tzLabel}`} size="sm" color="gray" />
-          <Button
-            label="Play recap"
-            variant="primary"
-            size="sm"
-            icon={<Icon icon={Glyph.play} size="xsm" />}
-            onClick={onPlayRecap}
+      </Card>
+
+      {/* Real numbers strip */}
+      <Card padding={6}>
+        <Grid columns={{ minWidth: isMobile ? 132 : 180, max: 4 }} gap={isMobile ? 4 : 6}>
+          <MetricFigure
+            label="Direct messages"
+            value={fmt(m.totalMessages)}
+            note={`${fmt(m.totalSent)} sent · ${fmt(m.totalReceived)} received`}
           />
-        </HStack>
-      </HStack>
-
-      {/* Primary KPI Grid */}
-      <Grid columns={{ minWidth: 210, max: 4 }} gap={3}>
-        <StatCard
-          label="Direct messages"
-          value={fmt(m.totalMessages)}
-          note={`${fmt(m.totalSent)} sent · ${fmt(m.totalReceived)} received`}
-          tag={data.windows.messages}
-        />
-        <StatCard
-          label="Reels & posts shared"
-          value={fmt(m.totalSharedLinks)}
-          note={`${sharedPct}% of DMs across ${fmt(m.totalThreads)} chats`}
-          tag={data.windows.messages}
-        />
-        <StatCard
-          label="Reactions"
-          value={fmt(m.totalReactions)}
-          note={
-            topReaction
-              ? `Top: ${topReaction.label} (${fmt(m.topReactionEmojis[0].count)})`
-              : 'No reactions found'
-          }
-          tag={data.windows.messages}
-        />
-        <StatCard
-          label="Likes & saves"
-          value={fmt(e.liked.count + e.saved.count)}
-          note={`${fmt(e.liked.count)} liked · ${fmt(e.saved.count)} saved`}
-          tag={data.windows.liked !== '—' ? data.windows.liked : data.windows.saved}
-        />
-      </Grid>
-
-      {/* Compact Yearly Strip */}
-      <Card padding={4} variant="muted">
-        <Grid columns={{ minWidth: 120, max: 6 }} gap={4}>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>{fmt(e.storyLikes.count)}</Text>
-            <Text type="supporting" color="disabled">Story likes</Text>
-          </VStack>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>{fmt(data.audience.stories.length)}</Text>
-            <Text type="supporting" color="disabled">Stories posted</Text>
-          </VStack>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>{fmt(e.comments.count + e.hype.count)}</Text>
-            <Text type="supporting" color="disabled">Comments &amp; hype</Text>
-          </VStack>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>{fmt(e.polls.length)}</Text>
-            <Text type="supporting" color="disabled">Polls answered</Text>
-          </VStack>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>{fmt(data.account.security.loginsCount)}</Text>
-            <Text type="supporting" color="disabled">Logins logged</Text>
-          </VStack>
-          <VStack gap={0.5}>
-            <Text type="code" size="lg" weight="semibold" hasTabularNumbers>
-              {m.totalMessages > 0 ? `${DAYS[peakDm.day]} ${fmtHour(peakDm.hour)}` : '—'}
-            </Text>
-            <Text type="supporting" color="disabled">Peak DM · {tzLabel}</Text>
-          </VStack>
+          <MetricFigure
+            label="Reels & posts shared"
+            value={fmt(m.totalSharedLinks)}
+            note={`${sharedPct}% of DMs across ${fmt(m.totalThreads)} chats`}
+          />
+          <MetricFigure
+            label="Reactions"
+            value={fmt(m.totalReactions)}
+            note={
+              topReaction
+                ? `Top: ${topReaction.label} (${fmt(m.topReactionEmojis[0].count)})`
+                : 'No reactions found'
+            }
+          />
+          <MetricFigure
+            label="Likes & saves"
+            value={fmt(e.liked.count + e.saved.count)}
+            note={`${fmt(e.liked.count)} liked · ${fmt(e.saved.count)} saved`}
+          />
         </Grid>
       </Card>
 
-      {/* Monthly Rhythm + Watch Pace */}
-      <section className="asymmetric-grid">
-        <Card padding={5}>
-          <VStack gap={4}>
-            <HStack hAlign="between" vAlign="start" wrap="wrap" gap={3}>
-              <VStack gap={0.5}>
-                <HStack gap={2} vAlign="center">
-                  <Heading level={2}>Monthly rhythm</Heading>
-                  <Token label={data.windows.messages} size="sm" color="gray" />
-                </HStack>
-                <Text type="supporting" color="secondary">
-                  Displayed in {tzLabel} ({tz})
-                </Text>
-              </VStack>
+      {/* Single chart on Overview */}
+      <Card padding={6}>
+        <VStack gap={5}>
+          <HStack hAlign="between" vAlign="end" wrap="wrap" gap={3}>
+            <VStack gap={1}>
+              <Heading level={2}>Monthly rhythm</Heading>
+              <Text type="supporting" color="secondary">
+                {data.windows.messages} window · shown in {tzLabel} ({tz})
+              </Text>
+            </VStack>
+            <section className="segmented-scroll">
               <SegmentedControl
                 label="Monthly series"
                 size="sm"
@@ -255,111 +215,90 @@ export function OverviewView({
                 <SegmentedControlItem value="split" label="Sent vs recv" />
                 <SegmentedControlItem value="eng" label="Likes & saves" />
               </SegmentedControl>
-            </HStack>
-            <LineChart
-              series={series}
-              labels={labels}
-              area={overviewSeries === 'messages'}
-              ariaLabel="Monthly activity chart"
-            />
-          </VStack>
-        </Card>
+            </section>
+          </HStack>
+          <LineChart
+            series={series}
+            labels={labels}
+            area={overviewSeries === 'messages'}
+            ariaLabel="Monthly activity chart"
+          />
+        </VStack>
+      </Card>
 
-        <Card padding={5}>
+      {/* Real content & numbers below the chart */}
+      <section className="asymmetric-grid-wide">
+        <Card padding={6}>
           <VStack gap={4}>
-            <VStack gap={0.5}>
-              <HStack gap={2} vAlign="center" wrap="wrap">
-                <Heading level={2}>Reels watch pace</Heading>
-                {wt ? <Token label="Estimated" size="sm" color="orange" /> : null}
-                {wt ? <Token label={`Meta ${data.windows.reelsViewed} log`} size="sm" color="gray" /> : null}
-              </HStack>
+            <VStack gap={1}>
+              <Heading level={2}>Archive ledger</Heading>
               <Text type="supporting" color="secondary">
-                Estimated at 30–60s/reel · projected from rolling watch history
+                Actual counts across every exported file ({data.meta.format.toUpperCase()} · {fmt(data.meta.sourceFiles)} files)
               </Text>
             </VStack>
-
-            {wt && wtRange ? (
-              <VStack gap={4}>
-                <VStack gap={1}>
-                  <span className="editorial-figure">
-                    {wtRange.canForecast
-                      ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)} hrs/yr`
-                      : `~${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)} hrs`}
-                  </span>
-                  <Text type="supporting" color="secondary" hasTabularNumbers>
-                    {wtRange.canForecast
-                      ? `~${wtRange.lowYrDays}–${wtRange.highYrDays} full days · ~${fmt(estReelsYearly)} reels/yr (~${fmt(reelsPerDay)}/day)`
-                      : `${fmt(reelsCount)} reels across ${wt.elapsedDays}d (need 3+ days to forecast/yr)`}
-                  </Text>
-                </VStack>
-                <Divider />
-                <MetadataList>
-                  <MetadataListItem label={`Estimated time (${data.windows.reelsViewed})`}>
-                    <Text type="code" size="xsm" hasTabularNumbers>{fmt(wtRange.lowHrs)}–{fmt(wtRange.highHrs)} hrs ({fmt(reelsCount)} reels)</Text>
-                  </MetadataListItem>
-                  <MetadataListItem label="Session span (≤5m gaps)">
-                    <Text type="code" size="xsm" hasTabularNumbers>{wt.sessionHours} hrs · {fmt(wt.sessions)} sessions</Text>
-                  </MetadataListItem>
-                  <MetadataListItem label="Longest single binge">
-                    <Text type="code" size="xsm" hasTabularNumbers>{fmt(wt.longestSessionMin)} min</Text>
-                  </MetadataListItem>
-                  <MetadataListItem label={`Peak watch hour (${tzLabel})`}>
-                    <Text type="code" size="xsm" hasTabularNumbers>{DAYS[peakReel.day]} {fmtHourLong(peakReel.hour)}</Text>
-                  </MetadataListItem>
-                </MetadataList>
-              </VStack>
-            ) : (
-              <EmptyState
-                title="Reels watch history missing"
-                description="Meta did not include stories_viewed in this archive."
-                isCompact
-              />
-            )}
-          </VStack>
-        </Card>
-      </section>
-
-      {/* Heatmap + Overlap */}
-      <section className="asymmetric-grid">
-        <Card padding={5}>
-          <VStack gap={4}>
-            <HStack hAlign="between" vAlign="start" wrap="wrap" gap={3}>
-              <VStack gap={0.5}>
-                <HStack gap={2} vAlign="center" wrap="wrap">
-                  <Heading level={2}>Day × hour activity</Heading>
-                  <Token label={hmWin} size="sm" color="gray" />
-                  <Token label={tzLabel} size="sm" color="gray" />
-                </HStack>
-                <Text type="supporting" color="secondary">Hover any cell for exact counts</Text>
-              </VStack>
-              <SegmentedControl
-                label="Heatmap source"
-                size="sm"
-                value={heatmapSource}
-                onChange={setHeatmapSource}
-              >
-                <SegmentedControlItem value="dm" label="Messages" />
-                <SegmentedControlItem value="reels" label="Reels" />
-                <SegmentedControlItem value="likes" label="Likes" />
-                <SegmentedControlItem value="logins" label="Logins" />
-              </SegmentedControl>
-            </HStack>
-            <Heatmap matrix={getHeatmap(data, heatmapSource)} unitLabel={hmUnits} tzLabel={tzLabel} />
+            <MetadataList label={isMobile ? { position: 'top' } : undefined}>
+              <MetadataListItem label={`Reels pace (${data.windows.reelsViewed})`}>
+                <Text type="code" hasTabularNumbers>
+                  {wt && wtRange
+                    ? `~${fmt(reelsPerDay)}/day · ${wtRange.canForecast ? `~${fmt(wtRange.lowYrHrs)}–${fmt(wtRange.highYrHrs)} hrs/yr est.` : `~${fmt(wtRange.lowHrs)}–${fmt(wtRange.highHrs)} hrs est.`}`
+                    : 'Not included in export'}
+                </Text>
+              </MetadataListItem>
+              <MetadataListItem label="Longest Reels binge">
+                <Text type="code" hasTabularNumbers>
+                  {wt ? `${fmt(wt.longestSessionMin)} min (${fmt(wt.sessions)} sessions)` : '—'}
+                </Text>
+              </MetadataListItem>
+              <MetadataListItem label={`Peak DM slot (${tzLabel})`}>
+                <Text type="code" hasTabularNumbers>
+                  {m.totalMessages > 0 ? `${DAYS[peakDm.day]} ${fmtHourLong(peakDm.hour)} (${fmt(peakDm.count)})` : '—'}
+                </Text>
+              </MetadataListItem>
+              <MetadataListItem label={`Peak Reels hour (${tzLabel})`}>
+                <Text type="code" hasTabularNumbers>
+                  {wt ? `${DAYS[peakReel.day]} ${fmtHour(peakReel.hour)} (${fmt(peakReel.count)})` : '—'}
+                </Text>
+              </MetadataListItem>
+              <MetadataListItem label="Story likes">
+                <Text type="code" hasTabularNumbers>{fmt(e.storyLikes.count)}</Text>
+              </MetadataListItem>
+              <MetadataListItem label="Stories posted">
+                <Text type="code" hasTabularNumbers>{fmt(data.audience.stories.length)}</Text>
+              </MetadataListItem>
+              <MetadataListItem label="Comments & hype">
+                <Text type="code" hasTabularNumbers>{fmt(e.comments.count + e.hype.count)}</Text>
+              </MetadataListItem>
+              <MetadataListItem label="Polls answered">
+                <Text type="code" hasTabularNumbers>{fmt(e.polls.length)}</Text>
+              </MetadataListItem>
+              <MetadataListItem label="Logins logged">
+                <Text type="code" hasTabularNumbers>{fmt(data.account.security.loginsCount)}</Text>
+              </MetadataListItem>
+            </MetadataList>
           </VStack>
         </Card>
 
-        <Card padding={5}>
+        <Card padding={6}>
           <VStack gap={4}>
-            <VStack gap={0.5}>
-              <HStack gap={2} vAlign="center">
-                <Heading level={2}>Cross-file overlap</Heading>
-                <Token label="Shortcodes" size="sm" color="gray" />
-              </HStack>
+            <VStack gap={1}>
+              <Heading level={2}>Cross-file overlap</Heading>
               <Text type="supporting" color="secondary">
-                Same Instagram post or reel appearing across files
+                Posts and reels that showed up in more than one file
               </Text>
             </VStack>
-            <RankList items={overlapItems} muted />
+            <List hasDividers density="compact" edge="flush">
+              {overlapItems.map((it) => (
+                <ListItem
+                  key={it.label}
+                  label={it.label}
+                  endContent={
+                    <Text type="code" color="secondary" hasTabularNumbers>
+                      {fmt(it.count)}
+                    </Text>
+                  }
+                />
+              ))}
+            </List>
           </VStack>
         </Card>
       </section>

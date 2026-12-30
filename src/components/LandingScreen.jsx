@@ -8,18 +8,21 @@ import { Divider } from '@astryxdesign/core/Divider';
 import { Grid } from '@astryxdesign/core/Grid';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack } from '@astryxdesign/core/HStack';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Layout } from '@astryxdesign/core/Layout';
+import { Link } from '@astryxdesign/core/Link';
 import { MetadataList, MetadataListItem } from '@astryxdesign/core/MetadataList';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
+import { Section } from '@astryxdesign/core/Section';
 import { Step, Stepper } from '@astryxdesign/core/Stepper';
 import { Text } from '@astryxdesign/core/Text';
-import { Token } from '@astryxdesign/core/Token';
 import { VStack } from '@astryxdesign/core/VStack';
 import { Glyph } from './Icons.jsx';
 import { PrivacyPolicyModal } from './AppModals.jsx';
 
 const ACCOUNTS_CENTER_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
+const REPO_URL = 'https://github.com/RoyGalaxy/wrappify-instas';
+const ISSUES_URL = `${REPO_URL}/issues`;
 
 const EXPORT_STEPS = [
   {
@@ -99,6 +102,7 @@ export function LandingScreen({
 }) {
   const zipRef = useRef(null);
   const folderRef = useRef(null);
+  const isMobile = useMediaQuery('(max-width: 639px)');
   const [isDragging, setIsDragging] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
   const [mode, setMode] = useState('guide'); // 'guide' | 'upload'
@@ -142,37 +146,39 @@ export function LandingScreen({
     : 'earlier';
 
   return (
-    <Layout contentWidth={920} height="auto" padding={6}>
-      <VStack gap={8} paddingBlock={4}>
+    <section className="landing-frame">
+      <VStack gap={isMobile ? 4 : 6}>
         {/* Top bar */}
         <HStack hAlign="between" vAlign="center" gap={3}>
           <HStack gap={2} vAlign="center">
             <span className="brand-mark" aria-hidden="true" />
             <Text weight="semibold" size="lg">Wrappify-Insta</Text>
           </HStack>
-          <HStack gap={2} vAlign="center">
+          <HStack gap={3} vAlign="center">
+            <Text type="code" size="xsm" color="secondary" className="landing-topbar-note">0 bytes uploaded</Text>
             {mode === 'guide' && !progress ? (
               <Button
-                label="Take me to upload"
+                label="Upload ZIP"
                 variant="secondary"
                 size="sm"
                 icon={<Icon icon={Glyph.upload} size="xsm" />}
                 onClick={() => setMode('upload')}
               />
             ) : null}
-            <Token label="100% client-side" size="sm" color="orange" />
           </HStack>
         </HStack>
 
         {/* Hero */}
-        <VStack gap={3} maxWidth={720}>
+        <VStack gap={4} maxWidth={700}>
           <Heading level={1} type="display-1">
             Your Instagram year, unwrapped privately.
           </Heading>
           <Text type="large" color="secondary">
-            Follow the quick 5-step guide to grab your Meta export <Code>.zip</Code>, or jump straight
-            to upload if you already have it. Everything parses inside your browser — no archive
-            uploads and no accounts. Anonymous page visits are counted with Vercel Web Analytics.
+            Grab your Meta export <Code>.zip</Code> with the 5-step guide below, or drop it straight
+            in. Everything runs inside your browser — no archive uploads, no accounts, no DM texts read.
+          </Text>
+          <Text type="code" size="xsm" color="secondary">
+            00 · FRAME NOTE — Untick Media and Meta usually emails the ZIP before your coffee cools.
           </Text>
         </VStack>
 
@@ -192,7 +198,7 @@ export function LandingScreen({
                 />
                 <Button
                   label="Delete"
-                  variant="destructive"
+                  variant="ghost"
                   size="sm"
                   onClick={onForgetRemembered}
                 />
@@ -207,31 +213,26 @@ export function LandingScreen({
             <VStack gap={5}>
               {/* Wizard header + direct upload bypass */}
               <HStack hAlign="between" vAlign="start" wrap="wrap" gap={3}>
-                <VStack gap={1.5} maxWidth={520}>
-                  <HStack gap={2} vAlign="center">
+                <VStack gap={1.5} maxWidth={500}>
+                  <HStack gap={2} vAlign="baseline" wrap="wrap">
                     <Heading level={2}>Grab your Instagram data</Heading>
-                    <Token
-                      label={`Step ${activeStep + 1} of ${EXPORT_STEPS.length}`}
-                      size="sm"
-                      color="default"
-                    />
+                    <Text type="code" size="xsm" color="secondary">
+                      Step {activeStep + 1} of {EXPORT_STEPS.length}
+                    </Text>
                   </HStack>
                   <Text color="secondary">
-                    A few taps in Meta’s Accounts Center and they email you a ZIP file — often within
-                    minutes when Media is unticked.
+                    A few taps in Meta’s Accounts Center and they email you a ZIP file.
                   </Text>
                 </VStack>
 
-                <VStack gap={1.5} hAlign="end">
-                  <Button
-                    label="Already have the file? Upload it"
-                    variant="secondary"
-                    size="sm"
-                    icon={<Icon icon={Glyph.upload} size="xsm" />}
-                    endContent={<Icon icon={Glyph.arrowRight} size="xsm" />}
-                    onClick={() => setMode('upload')}
-                  />
-                </VStack>
+                <Button
+                  label="Already have it? Upload"
+                  variant="secondary"
+                  size="sm"
+                  width={isMobile ? '100%' : undefined}
+                  icon={<Icon icon={Glyph.upload} size="xsm" />}
+                  onClick={() => setMode('upload')}
+                />
               </HStack>
 
               <Divider />
@@ -254,7 +255,7 @@ export function LandingScreen({
                       label={stepMeta.label}
                       description={isDone ? stepMeta.summary : undefined}
                       isOptional={idx === 2}
-                      status={isDone ? 'success' : isActive ? 'accent' : undefined}
+                      status={isDone ? 'success' : undefined}
                       indicator={isDone ? 'auto' : 'number'}
                       endContent={
                         isDone ? (
@@ -290,29 +291,20 @@ export function LandingScreen({
                                 />
                               </HStack>
 
-                              <Card variant="muted" padding={3}>
-                                <VStack gap={2}>
+                              <Section variant="muted" padding={4}>
+                                <VStack gap={1.5}>
                                   <Text type="supporting" weight="medium">
-                                    Or follow this path in the Instagram app:
+                                    Or follow this path in the Instagram app
                                   </Text>
-                                  <HStack gap={1.5} wrap="wrap" vAlign="center">
-                                    {APP_PATH.map((segment, i) => (
-                                      <React.Fragment key={segment}>
-                                        <Token label={segment} size="sm" />
-                                        {i < APP_PATH.length - 1 ? (
-                                          <Text type="supporting" color="disabled">
-                                            →
-                                          </Text>
-                                        ) : null}
-                                      </React.Fragment>
-                                    ))}
-                                  </HStack>
-                                  <Text type="supporting" color="disabled">
+                                  <Text type="code" size="xsm" color="secondary">
+                                    {APP_PATH.join(' → ')}
+                                  </Text>
+                                  <Text type="supporting" color="secondary">
                                     Can’t spot it? Search Instagram settings for{' '}
                                     <Code>Download your information</Code>.
                                   </Text>
                                 </VStack>
-                              </Card>
+                              </Section>
                             </>
                           )}
 
@@ -361,11 +353,10 @@ export function LandingScreen({
                                 the ZIP much smaller and Meta’s email arrive far faster.
                               </Text>
 
-                              <Banner
-                                status="info"
-                                title="Want Story photo & video previews?"
-                                description="You can leave Media ticked if you’d like inline Story previews in the Audience view — just pick Lower quality in the next step."
-                              />
+                              <Text type="supporting" color="secondary">
+                                Want inline Story previews in the Audience tab? Keep Media ticked
+                                and choose Lower quality in the next step.
+                              </Text>
 
                               <HStack gap={2} wrap="wrap">
                                 <Button
@@ -386,8 +377,8 @@ export function LandingScreen({
 
                           {idx === 3 && (
                             <>
-                              <Card variant="muted" padding={4}>
-                                <MetadataList orientation="vertical">
+                              <Section variant="muted" padding={isMobile ? 3 : 4}>
+                                <MetadataList orientation="vertical" label={isMobile ? { position: 'top' } : undefined}>
                                   <MetadataListItem label="Date range">
                                     <Code>Last year</Code> (for a yearly Wrapped) or{' '}
                                     <Code>All time</Code>
@@ -400,7 +391,7 @@ export function LandingScreen({
                                     <Code>Lower quality</Code> (only matters if Media stays ticked)
                                   </MetadataListItem>
                                 </MetadataList>
-                              </Card>
+                              </Section>
 
                               <Text color="secondary">
                                 Double-check those options and tap <Code>Start export</Code> inside
@@ -427,14 +418,13 @@ export function LandingScreen({
                           {idx === 4 && (
                             <>
                               <Text color="secondary">
-                                No need to keep checking — Meta emails you as soon as your archive is
-                                ready (often within minutes without Media; large accounts can take a
-                                few hours). Grab it soon, as the download link expires after a few
-                                days.
+                                Meta emails you as soon as your archive is ready (often within
+                                minutes without Media; large accounts can take a few hours). Grab it
+                                soon — the link expires after a few days.
                               </Text>
 
-                              <Card variant="muted" padding={4}>
-                                <MetadataList orientation="vertical">
+                              <Section variant="muted" padding={isMobile ? 3 : 4}>
+                                <MetadataList orientation="vertical" label={isMobile ? { position: 'top' } : undefined}>
                                   <MetadataListItem label="iPhone">
                                     Usually in <Code>Files</Code> → <Code>Downloads</Code>
                                   </MetadataListItem>
@@ -446,9 +436,9 @@ export function LandingScreen({
                                     <Code>instagram-yourname-….zip</Code>
                                   </MetadataListItem>
                                 </MetadataList>
-                              </Card>
+                              </Section>
 
-                              <Text type="supporting" color="disabled">
+                              <Text type="supporting" color="secondary">
                                 No need to unzip it first — upload the original <Code>.zip</Code>{' '}
                                 directly (multi-part split ZIPs and extracted folders work too).
                               </Text>
@@ -461,7 +451,7 @@ export function LandingScreen({
                                   onClick={() => goBack(4)}
                                 />
                                 <Button
-                                  label="I have the ZIP — take me to upload"
+                                  label="Take me to upload"
                                   variant="primary"
                                   icon={<Icon icon={Glyph.upload} size="sm" />}
                                   onClick={() => {
@@ -488,7 +478,7 @@ export function LandingScreen({
 
               <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3}>
                 <HStack gap={2} vAlign="center">
-                  <Icon icon={Glyph.shield} size="sm" color="accent" />
+                  <Icon icon={Glyph.shield} size="sm" color="secondary" />
                   <Text type="supporting" color="secondary">
                     No passwords inside the export — read right here on your device.
                   </Text>
@@ -497,7 +487,7 @@ export function LandingScreen({
                   label="Try sample data"
                   variant="ghost"
                   size="sm"
-                  icon={<Icon icon={Glyph.sparkles} size="xsm" />}
+                  icon={<Icon icon={Glyph.play} size="xsm" />}
                   onClick={onTrySample}
                 />
               </HStack>
@@ -557,7 +547,7 @@ export function LandingScreen({
               >
                 <VStack gap={4} hAlign="center">
                   <span className="dropzone-icon-box" aria-hidden="true">
-                    <Icon icon={Glyph.upload} size="lg" color="accent" />
+                    <Icon icon={Glyph.upload} size="lg" color="primary" />
                   </span>
                   <VStack gap={1.5} hAlign="center" maxWidth={540}>
                     <Heading level={2}>Drop in your file</Heading>
@@ -567,7 +557,7 @@ export function LandingScreen({
                       extracted folders.
                     </Text>
                   </VStack>
-                  <HStack gap={2} wrap="wrap" hAlign="center">
+                  <HStack gap={2} wrap="wrap" hAlign="center" className="dropzone-actions">
                     <Button
                       label="Select ZIP file(s)"
                       variant="primary"
@@ -589,16 +579,16 @@ export function LandingScreen({
                     <Button
                       label="Try sample data"
                       variant="ghost"
-                      icon={<Icon icon={Glyph.sparkles} size="sm" />}
+                      icon={<Icon icon={Glyph.play} size="sm" />}
                       onClick={(e) => {
                         e.stopPropagation();
                         onTrySample();
                       }}
                     />
                   </HStack>
-                  <Text type="supporting" color="disabled">
-                    Can’t find it? On your phone it’s usually in <Code>Files → Downloads</Code>. On
-                    desktop, check your <Code>Downloads</Code> folder.
+                  <Text type="supporting" color="secondary">
+                    Usually in <Code>Files → Downloads</Code> on mobile, or <Code>Downloads</Code>{' '}
+                    on desktop.
                   </Text>
                 </VStack>
               </section>
@@ -607,16 +597,16 @@ export function LandingScreen({
             {!progress ? (
               <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
                 <Button
-                  label="Don’t have the file yet? Follow the 5-step guide"
+                  label="Back to 5-step export guide"
                   variant="ghost"
                   size="sm"
                   icon={<Icon icon={Glyph.arrowLeft} size="xsm" />}
                   onClick={() => setMode('guide')}
                 />
                 <HStack gap={1.5} vAlign="center">
-                  <Icon icon={Glyph.lock} size="xsm" color="disabled" />
-                  <Text type="supporting" color="disabled">
-                    Archive parsed locally in your browser
+                  <Icon icon={Glyph.lock} size="xsm" color="secondary" />
+                  <Text type="supporting" color="secondary">
+                    Parsed locally in your browser
                   </Text>
                 </HStack>
               </HStack>
@@ -650,49 +640,45 @@ export function LandingScreen({
           }}
         />
 
-        {/* Trust strip */}
-        <Grid columns={{ minWidth: 220, max: 3 }} gap={4}>
-          <Card padding={4}>
-            <VStack gap={2}>
+        {/* Privacy guarantees in a single calm tonal card */}
+        <Card padding={isMobile ? 4 : 6}>
+          <Grid columns={{ minWidth: 220, max: 3 }} gap={isMobile ? 4 : 6}>
+            <VStack gap={1.5}>
               <HStack gap={2} vAlign="center">
-                <Icon icon={Glyph.lock} size="sm" color="accent" />
+                <Icon icon={Glyph.lock} size="sm" color="secondary" />
                 <Text weight="medium">Stays on your device</Text>
               </HStack>
               <Text type="supporting" color="secondary">
                 <Code>connect-src &apos;self&apos;</Code> blocks third-party uploads. Your archive
-                is parsed locally; Vercel Web Analytics counts anonymous page views only.
+                is parsed locally; anonymous page views use Vercel Web Analytics.
               </Text>
             </VStack>
-          </Card>
-          <Card padding={4}>
-            <VStack gap={2}>
+            <VStack gap={1.5}>
               <HStack gap={2} vAlign="center">
-                <Icon icon={Glyph.shield} size="sm" color="accent" />
+                <Icon icon={Glyph.shield} size="sm" color="secondary" />
                 <Text weight="medium">PII stripped automatically</Text>
               </HStack>
               <Text type="supporting" color="secondary">
                 DM text bodies, cookies, device IDs, GPS coords, and contacts are skipped.
-                Emails, IPs, and phone-like strings are redacted on a best-effort basis.
+                Emails, IPs, and phone-like strings are redacted best-effort.
               </Text>
             </VStack>
-          </Card>
-          <Card padding={4}>
-            <VStack gap={2}>
+            <VStack gap={1.5}>
               <HStack gap={2} vAlign="center">
-                <Icon icon={Glyph.eyeOff} size="sm" color="accent" />
+                <Icon icon={Glyph.eyeOff} size="sm" color="secondary" />
                 <Text weight="medium">Session-only by default</Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                Lives only in RAM unless you click &quot;Remember&quot;. Delete anytime in one click.
+                Lives only in RAM unless you click Remember. Delete anytime in one click.
               </Text>
             </VStack>
-          </Card>
-        </Grid>
+          </Grid>
+        </Card>
 
-        {/* Troubleshooting FAQ */}
-        <Card padding={4}>
-          <VStack gap={2}>
-            <Text weight="medium" size="lg">Something not working?</Text>
+        {/* Troubleshooting FAQ in its own calm tonal card */}
+        <Card padding={6}>
+          <VStack gap={3}>
+            <Heading level={2}>Something not working?</Heading>
             <CollapsibleGroup type="single" hasDividers>
               {TROUBLESHOOTING_ITEMS.map((item) => (
                 <Collapsible
@@ -712,26 +698,32 @@ export function LandingScreen({
           </VStack>
         </Card>
 
-        <Divider />
-
-        <HStack hAlign="between" vAlign="center" wrap="wrap" gap={2}>
-          <Text type="supporting" color="disabled">
-            Wrappify-Insta · Inbox messages only (<Code>messages/inbox/</Code>)
-          </Text>
-          <HStack gap={2} vAlign="center">
+        <HStack hAlign="between" vAlign="center" wrap="wrap" gap={3} paddingBlockStart={2}>
+          <VStack gap={0.5}>
+            <Text type="supporting" color="secondary">
+              Wrappify-Insta · Inbox messages only (<Code>messages/inbox/</Code>)
+            </Text>
+            <Text type="supporting" color="secondary">
+              Not affiliated with or endorsed by Instagram or Meta.
+            </Text>
+          </VStack>
+          <HStack gap={3} vAlign="center" wrap="wrap">
             <Button
               label="Privacy policy"
               variant="ghost"
               size="sm"
               onClick={() => setIsPrivacyOpen(true)}
             />
-            <Text type="supporting" color="disabled">
-              Built for privacy-first local analysis
-            </Text>
+            <Link href={ISSUES_URL} isExternalLink type="supporting" color="secondary">
+              Report an issue
+            </Link>
+            <Link href={REPO_URL} isExternalLink type="supporting" color="secondary">
+              GitHub
+            </Link>
           </HStack>
         </HStack>
       </VStack>
       <PrivacyPolicyModal isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} />
-    </Layout>
+    </section>
   );
 }

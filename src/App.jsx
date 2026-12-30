@@ -5,8 +5,8 @@ import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { HStack } from '@astryxdesign/core/HStack';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import { Icon } from '@astryxdesign/core/Icon';
-import { Layout } from '@astryxdesign/core/Layout';
 import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { Selector } from '@astryxdesign/core/Selector';
 import { SideNav, SideNavHeading, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav';
@@ -34,6 +34,7 @@ import {
 import { cleanText, downloadBlob, NAV_ITEMS } from './utils/format.js';
 import { Glyph } from './components/Icons.jsx';
 import { LandingScreen } from './components/LandingScreen.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { NotesModal, RecapModal, ShareModal, StoryModal } from './components/AppModals.jsx';
 
 const OverviewView = lazy(() => import('./components/views/OverviewView.jsx').then((m) => ({ default: m.OverviewView })));
@@ -80,6 +81,9 @@ export default function App() {
   const [privacyMode, setPrivacyMode] = useState(false);
   const [view, setView] = useState('overview');
   const [tz, setTz] = useState(browserTz);
+  const isMobile = useMediaQuery('(max-width: 767px)');
+  const [isNavCollapsed, setIsNavCollapsed] = useState(false);
+  const collapsed = isNavCollapsed && !isMobile;
   const [profilePhotoUrl, setProfilePhotoUrl] = useState(null);
   const [mediaUrls, setMediaUrls] = useState(() => new Map());
 
@@ -370,9 +374,9 @@ export default function App() {
     const srcMin = data.meta.sourceOffsetMin ?? -480;
     const dstMin = getOffsetMinutesForTz(tz);
     if (data.meta.format === 'json') {
-      return `JSON UTC → ${tzLabel} (${formatOffset(dstMin)})`;
+      return `UTC → ${tzLabel}`;
     }
-    return `Source ${formatOffset(srcMin)} (${formatShift(dstMin - srcMin)} to ${tzLabel})`;
+    return `UTC${formatOffset(srcMin).replace('UTC', '')} → ${tzLabel} (${formatShift(dstMin - srcMin)})`;
   }, [data, tz, tzLabel]);
 
   const activeStory =
@@ -380,113 +384,157 @@ export default function App() {
 
   const sideNav = data ? (
     <SideNav
-      collapsible
+      collapsible={{
+        isCollapsed: collapsed,
+        onCollapsedChange: setIsNavCollapsed,
+        buttonLabel: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+      }}
       header={
         <SideNavHeading
-          heading="Wrappify-Insta"
-          subheading={privacyMode ? 'Hidden account' : `@${data.meta.handle}`}
+          heading={collapsed ? '' : 'Wrappify-Insta'}
+          subheading={collapsed ? undefined : privacyMode ? 'Hidden account' : `@${data.meta.handle}`}
           icon={<span className="brand-mark" aria-hidden="true" />}
         />
       }
       topContent={
-        <Button
-          label="Play recap"
-          variant="primary"
-          width="100%"
-          icon={<Icon icon={Glyph.play} size="sm" />}
-          onClick={() => setIsRecapOpen(true)}
-        />
+        collapsed ? (
+          <Button
+            label="Play recap"
+            isIconOnly
+            variant="primary"
+            size="sm"
+            tooltip="Play recap"
+            icon={<Icon icon={Glyph.play} size="sm" />}
+            onClick={() => setIsRecapOpen(true)}
+          />
+        ) : (
+          <Button
+            label="Play recap"
+            variant="primary"
+            width="100%"
+            icon={<Icon icon={Glyph.play} size="sm" />}
+            onClick={() => setIsRecapOpen(true)}
+          />
+        )
       }
       footer={
-        <VStack gap={3}>
-          <VStack gap={1.5}>
-            <Selector
-              label="Timezone"
+        collapsed ? null : (
+          <VStack gap={3} className="sidebar-footer-stack">
+            <VStack gap={1}>
+              <Selector
+                label="Timezone"
+                size="sm"
+                options={tzOptions}
+                value={tz}
+                onChange={handleTimezoneChange}
+                hasSearch
+                searchPlaceholder="Search timezone…"
+              />
+              {tzCaption ? (
+                <Text type="supporting" color="secondary" maxLines={1}>
+                  {tzCaption}
+                </Text>
+              ) : null}
+            </VStack>
+
+            <Switch
+              label="Hide names & handle"
               size="sm"
-              options={tzOptions}
-              value={tz}
-              onChange={handleTimezoneChange}
-              hasSearch
-              searchPlaceholder="Search timezone…"
+              value={privacyMode}
+              onChange={(checked) => setPrivacyMode(checked)}
             />
-            {tzCaption ? (
-              <Text type="supporting" color="disabled">{tzCaption}</Text>
-            ) : null}
+
+            <Divider />
+
+            <HStack gap={2}>
+              <Button
+                label="Share"
+                variant="secondary"
+                size="sm"
+                width="100%"
+                icon={<Icon icon={Glyph.share} size="xsm" />}
+                onClick={() => setIsShareOpen(true)}
+              />
+              <Button
+                label={remembered ? 'Saved' : 'Remember'}
+                variant="secondary"
+                size="sm"
+                width="100%"
+                isDisabled={Boolean(data.meta.isSample)}
+                onClick={handleToggleRemember}
+              />
+            </HStack>
+
+            <HStack gap={1} hAlign="between" className="sidebar-utility-row">
+              <Button
+                label="Notes"
+                variant="ghost"
+                size="sm"
+                width="100%"
+                tooltip="Data & privacy notes"
+                onClick={() => setIsNotesOpen(true)}
+              />
+              <Button
+                label="New ZIP"
+                variant="ghost"
+                size="sm"
+                width="100%"
+                onClick={() => resetAllData(false)}
+              />
+              <Button
+                label="Clear"
+                variant="ghost"
+                size="sm"
+                width="100%"
+                tooltip="Remove saved summary and reset"
+                onClick={() => resetAllData(true)}
+              />
+            </HStack>
+
+            <Divider />
+
+            <HStack gap={2.5} vAlign="center" className="sidebar-profile-row">
+              <Avatar
+                src={profilePhotoUrl || undefined}
+                name={cleanText(data.meta.displayName, data.meta.handle)}
+                size="sm"
+              />
+              <VStack gap={0} className="sidebar-profile-meta">
+                <Text type="supporting" weight="medium" maxLines={1} className="pii-mask">
+                  {cleanText(data.meta.displayName, data.meta.handle)}
+                </Text>
+                <Text type="supporting" color="secondary" maxLines={1}>
+                  {data.meta.signupDate ? `Joined ${data.meta.signupDate.slice(0, 4)} · ` : ''}
+                  {remembered ? 'saved' : 'session only'}
+                </Text>
+              </VStack>
+            </HStack>
           </VStack>
-
-          <Switch
-            label="Hide names & handle"
-            size="sm"
-            value={privacyMode}
-            onChange={(checked) => setPrivacyMode(checked)}
-          />
-
-          <Divider />
-
-          <HStack gap={1.5}>
+        )
+      }
+      footerIcons={
+        collapsed ? (
+          <>
             <Button
               label="Share"
-              variant="secondary"
+              isIconOnly
+              variant="ghost"
               size="sm"
-              width="100%"
-              icon={<Icon icon={Glyph.share} size="xsm" />}
+              tooltip="Share recap"
+              icon={<Icon icon={Glyph.share} size="sm" />}
               onClick={() => setIsShareOpen(true)}
             />
             <Button
-              label={remembered ? 'Saved' : 'Remember'}
-              variant={remembered ? 'secondary' : 'ghost'}
-              size="sm"
-              width="100%"
-              isDisabled={Boolean(data.meta.isSample)}
-              onClick={handleToggleRemember}
-            />
-          </HStack>
-
-          <Button
-            label="Data & privacy notes"
-            variant="ghost"
-            size="sm"
-            width="100%"
-            icon={<Icon icon={Glyph.info} size="xsm" />}
-            onClick={() => setIsNotesOpen(true)}
-          />
-
-          <HStack gap={1.5}>
-            <Button
-              label="New ZIP"
+              label="Data & privacy notes"
+              isIconOnly
               variant="ghost"
               size="sm"
-              width="100%"
-              onClick={() => resetAllData(false)}
+              tooltip="Data & privacy notes"
+              icon={<Icon icon={Glyph.info} size="sm" />}
+              onClick={() => setIsNotesOpen(true)}
             />
-            <Button
-              label="Clear"
-              variant="destructive"
-              size="sm"
-              width="100%"
-              onClick={() => resetAllData(true)}
-            />
-          </HStack>
-
-          <Divider />
-
-          <HStack gap={2} vAlign="center">
-            <Avatar
-              src={profilePhotoUrl || undefined}
-              name={cleanText(data.meta.displayName, data.meta.handle)}
-              size="sm"
-            />
-            <VStack gap={0}>
-              <Text type="supporting" weight="medium" maxLines={1} className="pii-mask">
-                {cleanText(data.meta.displayName, data.meta.handle)}
-              </Text>
-              <Text type="supporting" color="disabled" maxLines={1}>
-                {data.meta.signupDate ? `Joined ${data.meta.signupDate.slice(0, 4)} · ` : ''}
-                {remembered ? 'saved locally' : 'session only'}
-              </Text>
-            </VStack>
-          </HStack>
-        </VStack>
+          </>
+        ) : undefined
       }
     >
       <SideNavSection title="Workspace">
@@ -498,6 +546,7 @@ export default function App() {
             isSelected={view === item.id}
             onClick={() => {
               setView(item.id);
+              document.querySelector('[role="main"], .astryx-layout-content, main')?.scrollTo({ top: 0, behavior: 'instant' });
               window.scrollTo({ top: 0, behavior: 'instant' });
             }}
           />
@@ -508,6 +557,7 @@ export default function App() {
 
   return (
     <Theme theme={darkroomNoirTheme} mode="dark">
+      <ErrorBoundary onReset={() => resetAllData(false)}>
       {!data ? (
         <LandingScreen
           error={uploadError}
@@ -522,9 +572,9 @@ export default function App() {
           onError={setUploadError}
         />
       ) : (
-        <AppShell sideNav={sideNav} height="fill" variant="surface" contentPadding={4}>
-          <Layout contentWidth={1280} padding={2} height="auto" key={datasetVersion}>
-            <VStack gap={4}>
+        <AppShell sideNav={sideNav} height="fill" variant="surface" contentPadding={0}>
+          <section className="page-frame" key={datasetVersion}>
+            <VStack gap={isMobile ? 4 : 6}>
               {progress ? (
                 <Banner
                   status="info"
@@ -564,7 +614,6 @@ export default function App() {
                     tz={tz}
                     tzLabel={tzLabel}
                     hasLastUpload={Boolean(lastUploadRef.current)}
-                    onPlayRecap={() => setIsRecapOpen(true)}
                     onNewUpload={() => resetAllData(false)}
                     onPickOwner={(name) => {
                       if (lastUploadRef.current) {
@@ -588,7 +637,7 @@ export default function App() {
                 {view === 'account' && <AccountView data={data} tzLabel={tzLabel} />}
               </Suspense>
             </VStack>
-          </Layout>
+          </section>
 
           <RecapModal
             isOpen={isRecapOpen}
@@ -624,6 +673,7 @@ export default function App() {
           />
         </AppShell>
       )}
+      </ErrorBoundary>
     </Theme>
   );
 }

@@ -24,6 +24,11 @@ Optional: place an Instagram export `.zip` or extracted `instagram-*` folder in 
 
 - Export language should be set to **English** in Meta Accounts Center so HTML timestamps and labels parse cleanly.
 - Activity logs are filtered to **2026** by default; if an archive has no 2026 activity, all dates are kept and the dominant year is shown.
+- Meta periodically updates export schemas — if something fails to parse, please [open an issue](https://github.com/RoyGalaxy/wrappify-instas/issues) (without attaching personal export files).
+
+## Disclaimer
+
+Wrappify-Insta is an independent open-source project and is not affiliated with, sponsored by, or endorsed by Instagram or Meta Platforms, Inc.
 
 ## License
 
